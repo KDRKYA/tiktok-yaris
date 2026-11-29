@@ -5,13 +5,14 @@
 const fs = require('fs');
 const path = require('path');
 const os = require('os');
+const crypto = require('crypto');
 const { execFile } = require('child_process');
 
 const DEPO = 'KDRKYA/tiktok-yaris';
 const DAL = 'main';
 const KOK = __dirname;
 const SURUM_DOSYA = path.join(KOK, 'veri', 'surum.txt');
-const KORUNAN = new Set(['veri', 'yerel.json', 'node_modules', '.git', 'baslat.bat']);   // baslat.bat çalışırken üstüne yazılırsa cmd şaşırır
+const KORUNAN = new Set(['veri', 'yerel.json', 'node_modules', '.git', 'baslat.bat', 'TikTok Yaris.exe']);   // çalışan dosyaların üstüne yazılmaz   // baslat.bat çalışırken üstüne yazılırsa cmd şaşırır
 const anaKopya = () => fs.existsSync(path.join(KOK, '.git'));
 
 function calistir(komut, args, secenek = {}) {
@@ -31,9 +32,31 @@ function kayitliSurum() { try { return fs.readFileSync(SURUM_DOSYA, 'utf8').trim
 // Oyun/panel sayfası bu değer değişince kendini yeniler (yeni kod yüklensin)
 function sayfaSurumu() { return anaKopya() ? null : kayitliSurum(); }
 
+// ---------- PIN: güncelleme/gönderme için. PIN'in kendisi hiçbir yerde yazmaz; sadece tuzlu özeti bu bilgisayarın
+// yerel.json dosyasında durur (GitHub'a gitmez). Değiştirmek için: node guncelle.js pin <yeni pin>
+function yerelOku() { try { return JSON.parse(fs.readFileSync(path.join(KOK, 'yerel.json'), 'utf8')); } catch { return {}; } }
+const pinOzet = (pin, tuz) => crypto.pbkdf2Sync(String(pin), tuz, 200000, 32, 'sha256').toString('hex');
+let yanlis = 0, kilit = 0;
+function pinKontrol(pin) {
+  const y = yerelOku();
+  if (!y.pinOzet || !y.pinTuz) return;   // PIN tanımlı değil
+  if (Date.now() < kilit) throw new Error('Çok fazla yanlış deneme, ' + Math.ceil((kilit - Date.now()) / 1000) + ' sn sonra tekrar dene');
+  const a = Buffer.from(pinOzet(pin || '', y.pinTuz), 'hex'), b = Buffer.from(y.pinOzet, 'hex');
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+    if (++yanlis >= 5) { yanlis = 0; kilit = Date.now() + 60000; }
+    throw new Error('PIN yanlış');
+  }
+  yanlis = 0;
+}
+function pinAyarla(pin) {
+  const p = path.join(KOK, 'yerel.json'), y = yerelOku(), tuz = crypto.randomBytes(16).toString('hex');
+  y.pinTuz = tuz; y.pinOzet = pinOzet(pin, tuz);
+  fs.writeFileSync(p, JSON.stringify(y, null, 2) + String.fromCharCode(13, 10));
+}
+
 async function durum() {
   const ana = anaKopya();
-  const s = { ana, depo: DEPO };
+  const s = { ana, depo: DEPO, pin: !!yerelOku().pinOzet };
   if (ana) {
     s.yerel = await git('rev-parse', 'HEAD').catch(() => null);
     s.degisiklik = (await git('status', '--porcelain').catch(() => '')).split('\n').filter(Boolean).length;
@@ -102,4 +125,7 @@ async function guncelle() {
   }
 }
 
-module.exports = { durum, gonder, guncelle, sayfaSurumu, anaKopya };
+module.exports = { durum, gonder, guncelle, sayfaSurumu, anaKopya, pinKontrol };
+
+// node guncelle.js pin 1234  -> bu bilgisayarın güncelleme PIN'ini ayarlar
+if (require.main === module && process.argv[2] === 'pin' && /^\d{4,8}$/.test(process.argv[3] || '')) { pinAyarla(process.argv[3]); console.log('PIN ayarlandı'); }

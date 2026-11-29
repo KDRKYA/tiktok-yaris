@@ -757,11 +757,30 @@ function gncGoster(not) {
   }
   if (not) $('#gncYazi').innerHTML = not;
 }
+// PIN kutusu: yazılan rakamlar ekranda görünmez (••••), PIN'i sunucu doğrular
+function pinSor() {
+  return new Promise(coz => {
+    const k = document.createElement('div');
+    k.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.65);display:flex;align-items:center;justify-content:center;z-index:9999';
+    k.innerHTML = `<div class="kart" style="min-width:280px;text-align:center"><h2 style="justify-content:center">🔒 PIN gir</h2>
+      <input type="password" inputmode="numeric" autocomplete="off" maxlength="8" style="font-size:28px;letter-spacing:10px;text-align:center;width:180px">
+      <div style="display:flex;gap:8px;justify-content:center;margin-top:14px"><button class="yesil">Tamam</button><button>Vazgeç</button></div></div>`;
+    document.body.appendChild(k);
+    const inp = k.querySelector('input'), [tamam, vaz] = k.querySelectorAll('button');
+    const bitir = v => { k.remove(); coz(v); };
+    tamam.onclick = () => bitir(inp.value); vaz.onclick = () => bitir(null);
+    inp.onkeydown = e => { if (e.key === 'Enter') bitir(inp.value); if (e.key === 'Escape') bitir(null); };
+    k.onclick = e => { if (e.target === k) bitir(null); };
+    setTimeout(() => inp.focus(), 50);
+  });
+}
 async function gncCalistir() {
   const ana = gnc && gnc.ana, b = $('#gncBtn');
+  let pin = '';
+  if (gnc && gnc.pin) { pin = await pinSor(); if (pin === null) return; }
   b.disabled = true; b.textContent = ana ? 'Gönderiliyor…' : 'İndiriliyor…';
   try {
-    const r = await fetch('/api/guncelleme/' + (ana ? 'gonder' : 'kur'), { method: 'POST' }), v = await r.json();
+    const r = await fetch('/api/guncelleme/' + (ana ? 'gonder' : 'kur'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ pin }) }), v = await r.json();
     if (!r.ok) throw new Error(v.hata || r.status);
     if (ana) { await gncKontrol(); return gncGoster(`<b style="color:#4ade80">✓ Gönderildi</b> (${v.dosya} dosya). Arkadaşın panelinde Güncelle'ye basınca gelir.`); }
     $('#gncYazi').innerHTML = `<b style="color:#4ade80">✓ Güncellendi</b> (${v.degisen} dosya). Sunucu yeniden başlıyor, sayfa birazdan kendiliğinden yenilenecek…`;

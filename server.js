@@ -381,6 +381,14 @@ const sunucu = http.createServer((req, res) => {
     const is = url.pathname.slice('/api/guncelleme/'.length);
     if (is === 'durum') return guncelleme.durum().then(v => cevap(200, v), e => cevap(500, { hata: e.message }));
     if (req.method !== 'POST' || !yerelden) return cevap(403, { hata: 'Bunu sadece oyunun kurulu olduğu bilgisayardan yapabilirsin' });
+    if (!req.pinTamam) {   // gövdedeki PIN'i oku, doğrula, sonra aynı isteği tekrar işle
+      let govde = ''; req.on('data', d => { govde += d; if (govde.length > 1000) req.destroy(); });
+      return req.on('end', () => {
+        let pin = ''; try { pin = String(JSON.parse(govde || '{}').pin || ''); } catch {}
+        try { guncelleme.pinKontrol(pin); } catch (e) { return cevap(401, { hata: e.message, pin: true }); }
+        req.pinTamam = true; sunucu.emit('request', req, res);
+      });
+    }
     if (is === 'gonder') return guncelleme.gonder().then(v => { logYaz({ olay: 'guncelleme', mesaj: "GitHub'a gönderildi (" + v.dosya + " dosya)" }); cevap(200, v); }, e => cevap(500, { hata: e.message }));
     if (is === 'kur') return guncelleme.guncelle().then(v => {
       logYaz({ olay: 'guncelleme', mesaj: 'Güncellendi: ' + v.degisen + ' dosya yenilendi, sunucu yeniden başlıyor' });
