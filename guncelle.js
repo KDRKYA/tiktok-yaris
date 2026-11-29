@@ -12,7 +12,7 @@ const DEPO = 'KDRKYA/tiktok-yaris';
 const DAL = 'main';
 const KOK = __dirname;
 const SURUM_DOSYA = path.join(KOK, 'veri', 'surum.txt');
-const KORUNAN = new Set(['veri', 'yerel.json', 'node_modules', '.git', 'baslat.bat']);   // baslat.bat çalışırken üstüne yazılırsa cmd şaşırır   // baslat.bat çalışırken üstüne yazılırsa cmd şaşırır
+const KORUNAN = new Set(['veri', 'yerel.json', 'node_modules', '.git', 'baslat.bat']);   // baslat.bat çalışırken üstüne yazılırsa cmd şaşırır
 const anaKopya = () => fs.existsSync(path.join(KOK, '.git'));
 
 function calistir(komut, args, secenek = {}) {
@@ -32,16 +32,24 @@ function kayitliSurum() { try { return fs.readFileSync(SURUM_DOSYA, 'utf8').trim
 // Oyun/panel sayfası bu değer değişince kendini yeniler (yeni kod yüklensin)
 function sayfaSurumu() { return anaKopya() ? null : kayitliSurum(); }
 
-// ---------- PIN: güncelleme/gönderme için. PIN'in kendisi hiçbir yerde yazmaz; sadece tuzlu özeti bu bilgisayarın
-// yerel.json dosyasında durur (GitHub'a gitmez). Değiştirmek için: node guncelle.js pin <yeni pin>
-function yerelOku() { try { return JSON.parse(fs.readFileSync(path.join(KOK, 'yerel.json'), 'utf8')); } catch { return {}; } }
-const pinOzet = (pin, tuz) => crypto.pbkdf2Sync(String(pin), tuz, 200000, 32, 'sha256').toString('hex');
+// ---------- PIN: güncelleme/gönderme için. PIN'in kendisi hiçbir yerde yazmaz; sadece tuzlu ve yavaş hesaplanan özeti
+// pin.json'da durur. pin.json GitHub üzerinden herkese gider, yani PIN'i değiştirince arkadaşta da değişir.
+// Değiştirmek için (ana bilgisayarda): node guncelle.js pin <yeni pin>  -> sonra GitHub'a gönder
+// (Bir bilgisayarın yerel.json'ında kendi pinOzet/pinTuz'u varsa o bilgisayarda o geçerlidir.)
+function jsonOku(ad) { try { return JSON.parse(fs.readFileSync(path.join(KOK, ad), 'utf8')); } catch { return {}; } }
+function pinBilgi() {
+  const y = jsonOku('yerel.json');
+  if (y.pinOzet && y.pinTuz) return { ozet: y.pinOzet, tuz: y.pinTuz, tur: y.pinTur || 200000 };
+  const p = jsonOku('pin.json');
+  return p.ozet && p.tuz ? p : null;
+}
+const pinOzet = (pin, tuz, tur) => crypto.pbkdf2Sync(String(pin), tuz, tur, 32, 'sha256').toString('hex');
 let yanlis = 0, kilit = 0;
 function pinKontrol(pin) {
-  const y = yerelOku();
-  if (!y.pinOzet || !y.pinTuz) return;   // PIN tanımlı değil
+  const b0 = pinBilgi();
+  if (!b0) return;   // PIN tanımlı değil
   if (Date.now() < kilit) throw new Error('Çok fazla yanlış deneme, ' + Math.ceil((kilit - Date.now()) / 1000) + ' sn sonra tekrar dene');
-  const a = Buffer.from(pinOzet(pin || '', y.pinTuz), 'hex'), b = Buffer.from(y.pinOzet, 'hex');
+  const a = Buffer.from(pinOzet(pin || '', b0.tuz, b0.tur || 200000), 'hex'), b = Buffer.from(b0.ozet, 'hex');
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
     if (++yanlis >= 5) { yanlis = 0; kilit = Date.now() + 60000; }
     throw new Error('PIN yanlış');
@@ -49,14 +57,23 @@ function pinKontrol(pin) {
   yanlis = 0;
 }
 function pinAyarla(pin) {
-  const p = path.join(KOK, 'yerel.json'), y = yerelOku(), tuz = crypto.randomBytes(16).toString('hex');
-  y.pinTuz = tuz; y.pinOzet = pinOzet(pin, tuz);
-  fs.writeFileSync(p, JSON.stringify(y, null, 2) + String.fromCharCode(13, 10));
+  const tuz = crypto.randomBytes(16).toString('hex'), tur = 6000000;   // ~1 sn: tahminle bulmayı çok yavaşlatır
+  fs.writeFileSync(path.join(KOK, 'pin.json'), JSON.stringify({ tuz, tur, ozet: pinOzet(pin, tuz, tur) }, null, 2) + String.fromCharCode(10));
+}
+
+// Güncellemeden sonra masaüstündeki "TikTok Yaris" kısayolu eski baslat.bat'ı gösteriyorsa uygulamaya (exe) çevrilir
+function kisayolGuncelle() {
+  const exe = path.join(KOK, 'TikTok Yaris.exe');
+  if (process.platform !== 'win32' || !fs.existsSync(exe)) return;
+  const ps = "$m=New-Object -ComObject WScript.Shell; $y=Join-Path ([Environment]::GetFolderPath('Desktop')) 'TikTok Yaris.lnk'; " +
+    "if((Test-Path $y) -and ($m.CreateShortcut($y).TargetPath -notlike '*baslat.bat')){exit}; " +
+    "$s=$m.CreateShortcut($y); $s.TargetPath=$env:YARIS_EXE; $s.WorkingDirectory=$env:YARIS_KOK; $s.Save()";
+  execFile('powershell', ['-NoProfile', '-Command', ps], { windowsHide: true, env: { ...process.env, YARIS_EXE: exe, YARIS_KOK: KOK } }, () => {});
 }
 
 async function durum() {
   const ana = anaKopya();
-  const s = { ana, depo: DEPO, pin: !!yerelOku().pinOzet };
+  const s = { ana, depo: DEPO, pin: !!pinBilgi() };
   if (ana) {
     s.yerel = await git('rev-parse', 'HEAD').catch(() => null);
     s.degisiklik = (await git('status', '--porcelain').catch(() => '')).split('\n').filter(Boolean).length;
@@ -123,6 +140,7 @@ async function guncelle() {
     if (paketDegisti) await calistir(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'npm', 'install', '--omit=dev', '--no-audit', '--no-fund']);
     fs.mkdirSync(path.dirname(SURUM_DOSYA), { recursive: true });
     fs.writeFileSync(SURUM_DOSYA, surum);
+    kisayolGuncelle();
     return { degisen, surum };
   } finally {
     calisiyor = false;
