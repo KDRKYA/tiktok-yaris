@@ -263,6 +263,12 @@
       <div class="np-etiketler" style="margin-top:4px"><span class="etiket" id="videoAralikYazi">Video bilgisi bekleniyor…</span></div>
       <div class="ipucu">Videonun sadece aradaki kısmı oynar; sona gelince kestiğin yerden yeniden başlar. Video dosyası değişmez, yayında anında uygulanır ve kaydedilir. Kaydırıcı videonun uzunluğuna göre ayarlanır; +/− ile saniye saniye ince ayar yap.</div>
     </div>
+    <div class="kart" style="margin-bottom:16px">
+      <h2>Otomatik puan (4 dk dönemler)</h2>
+      <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="otoAcik" style="width:18px;height:18px"> <b>Açık</b></label>
+      <div id="otoYazi" style="margin-top:8px"></div>
+      <div class="ipucu">Her 4 dakikalık dönemde sıradaki takıma puan gider (1. dönem 1. takım, 2. dönem 2. takım…). Tüm takımlar dolaşılınca miktar değişir (3, 2, 4…); puan bazen dönem içinde ikiye bölünür (4 = 2+2). Hepsi dönemin içinde kalır. Sadece TikTok'a bağlıyken çalışır.</div>
+    </div>
     <div class="kart">
       <h2>Şeritler (sıralama canlı)</h2>
       <div id="seritler"></div>
@@ -504,6 +510,17 @@ for (const [id, alan] of [['#yerUstAyar', 'ust'], ['#yerVideoAyar', 'videoX'], [
 document.querySelectorAll('[data-yer]').forEach(b => b.addEventListener('click', () => {
   const alan = b.dataset.yer; yerGonder(alan, yerDeger[alan] + Number(b.dataset.adim));
 }));
+// ---- Otomatik puan ----
+function otoGoster(o) {
+  if (!o) return;
+  $('#otoAcik').checked = o.acik;
+  const p = o.plan, ad = id => (ULKE_AD[id] || id);
+  $('#otoYazi').innerHTML = !o.acik ? '<span style="opacity:.7">Kapalı</span>'
+    : !p ? `<span style="opacity:.7">TikTok'a bağlanınca başlar</span>`
+    : `Bu dönem: <b>${ad(p.serit)} +${p.miktar}</b> (${p.parcalar.join(' + ')}) · ${p.kalan ? p.kalan + ' parça bekliyor' : 'verildi'} · dönem sonu ${new Date(p.bitis).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`;
+}
+$('#otoAcik').addEventListener('change', e => gonder({ tip: 'oto', acik: e.target.checked }));
+
 // ---- Bayrak: tek bar ya da her hayvan ayrı ----
 let bayrakKurulu = false;
 function bayrakSatirlariKur(seritler) {
@@ -812,7 +829,7 @@ function soket() {
     if (m.tip === 'durum') {
       bayrakSatirlariKur(m.seritler);
       if (m.surum) { if (window.yukluSurum && window.yukluSurum !== m.surum) return location.reload(); window.yukluSurum = m.surum; }   // güncellendi: paneli yenile
-      durum = m; ciz();
+      durum = m; ciz(); otoGoster(m.oto);
     }
     else if (m.tip === 'log') $('#log').insertAdjacentHTML('afterbegin', logSatir(m.kayit));
   };

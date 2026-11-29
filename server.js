@@ -81,7 +81,7 @@ function yerAyar() { return { ...YER_VARSAYILAN, ...(durum.yer || {}) }; }
 const VIDEO_VARSAYILAN = { bas: Number.isFinite(YEREL.videoBas) ? YEREL.videoBas : 15, son: 0 };
 function videoAyar() { return { ...VIDEO_VARSAYILAN, ...(durum.video || {}) }; }
 function durumOzet() {
-  return { tip: 'durum', seritler: durum.seritler, kullanici: durum.kullanici, baglanti: baglantiDurum, sonHediyeler, ses: sesAyar(), yer: yerAyar(), video: videoAyar(), surum: SAYFA_SURUM };
+  return { tip: 'durum', seritler: durum.seritler, kullanici: durum.kullanici, baglanti: baglantiDurum, sonHediyeler, ses: sesAyar(), yer: yerAyar(), video: videoAyar(), surum: SAYFA_SURUM, oto: { acik: otoAyar().acik, plan: otoPlan && { serit: otoPlan.serit, miktar: otoPlan.miktar, parcalar: otoPlan.parcalar.map(p => p.miktar), kalan: otoPlan.parcalar.filter(p => !p.atildi).length, bitis: (otoPlan.donem + 1) * OTO_DONEM } } };
 }
 
 // ---------- Spiker anonsu: "Türkiye öne geçti!", arada bir "Şu an Kürdistan önde!" ----------
@@ -121,6 +121,38 @@ function puanEkle(seritId, miktar, kaynak, kullanici) {
   yayinla(durumOzet(), 'panel');
   logYaz({ olay: 'puan', serit: seritId, miktar, puan: s.puan, kaynak, kullanici: kullanici ? kullanici.ad : null });
 }
+
+// ---------- Otomatik puan: 4 dakikalık dönemlerde sırayla bir takıma ----------
+// Her dönem (saate göre 00:00, 00:04, 00:08 ... ) sıradaki takım puan alır: 1. dönem 1. takım, 2. dönem 2. takım ...
+// Tüm takımlar dolaşılınca miktar değişir (3, 2, 4, 3, 4, 2 ...). Bazen puan dönem içinde 2 parçaya bölünür (4 = 2+2, 3 = 2+1).
+// Parçalar dönemin içinde kalır (başından 15 sn sonra, bitişinden 15 sn önce). Sadece TikTok'a bağlıyken çalışır.
+const OTO_DONEM = 240000;
+const OTO_MIKTAR = [3, 2, 4, 3, 4, 2, 2, 3, 4];
+let otoPlan = null;   // { donem, serit, miktar, parcalar: [{ zaman, miktar, atildi }] }
+function otoAyar() { return { acik: true, sira: 0, ...(durum.oto || {}) }; }
+function otoPlanla(donem) {
+  const o = otoAyar(), n = durum.seritler.length; if (!n) return null;
+  const serit = durum.seritler[o.sira % n].id;
+  const tur = Math.floor(o.sira / n);
+  const miktar = OTO_MIKTAR[tur % OTO_MIKTAR.length];
+  // bölme: 4 -> 2+2 ya da 3+1, 3 -> 2+1, 2 -> 1+1 (yarı yarıya ihtimalle); değilse tek seferde
+  let parcalar = [miktar];
+  if (Math.random() < 0.5 && miktar > 1) { const a = miktar === 4 && Math.random() < 0.5 ? 3 : Math.ceil(miktar / 2); parcalar = [a, miktar - a]; }
+  const bas = donem * OTO_DONEM, pay = 15000, aralik = OTO_DONEM - 2 * pay;
+  const zamanlar = parcalar.map(() => bas + pay + Math.random() * aralik).sort((a, b) => a - b);
+  durum.oto = { ...o, sira: o.sira + 1 }; kaydet();
+  return { donem, serit, miktar, parcalar: parcalar.map((m, i) => ({ zaman: zamanlar[i], miktar: m, atildi: zamanlar[i] < Date.now() })) };
+}
+setInterval(() => {
+  if (!otoAyar().acik || baglantiDurum.durum !== 'bagli') return;
+  const simdi = Date.now(), donem = Math.floor(simdi / OTO_DONEM);
+  if (!otoPlan || otoPlan.donem !== donem) {
+    otoPlan = otoPlanla(donem);
+    if (otoPlan) { logYaz({ olay: 'oto', mesaj: 'Bu dönem: ' + otoPlan.serit + ' +' + otoPlan.miktar + ' (' + otoPlan.parcalar.map(p => p.miktar).join('+') + ')' }); yayinla(durumOzet(), 'panel'); }
+  }
+  if (!otoPlan) return;
+  for (const p of otoPlan.parcalar) if (!p.atildi && simdi >= p.zaman) { p.atildi = true; puanEkle(otoPlan.serit, p.miktar, 'oto'); }
+}, 1000);
 
 // ---------- TikTok ----------
 let baglanti = null;
@@ -290,6 +322,11 @@ function komut(m) {
     }
     case 'istekSil': istekKaldir(Number(m.no)); break;
     case 'arti': puanEkle(m.serit, Math.trunc(Number(m.miktar) || 1), 'panel', { id: 'panel', ad: 'Panel', foto: '' }); break;
+    case 'oto': {   // otomatik puan aç/kapa
+      durum.oto = { ...otoAyar(), acik: !!m.acik }; kaydet();
+      yayinla(durumOzet(), 'panel');
+      break;
+    }
     case 'sifirla': {
       const hedefler = m.serit ? durum.seritler.filter(s => s.id === m.serit) : durum.seritler;
       for (const s of hedefler) s.puan = 0;
