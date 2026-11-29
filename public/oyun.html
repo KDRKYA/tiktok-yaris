@@ -606,6 +606,17 @@ const ZIPLAMA = false;                         // hayvanlar aşağı-yukarı zı
 const KARANLIK_ARKA = true;                    // referans ekrandaki gibi: arka plandaki renkli ışıklar çok kısık, çizgiler sabit soluk mavi
 const RENK = { turkiye: '#ff2a4f', kurdistan: '#ffd21f', suriye: '#2fe08a', afghanistan: '#ff7a2f', azerbaycan: '#33b9ff' };
 const parcalar = [], yazilar = [];
+// Yuvarlak yumuşak ışık resmi (renk başına bir kez çizilir, sonra her karede sadece basılır: gradyan üretmekten çok daha hafif)
+const _isik = new Map();
+function isikResmi(renk, altin = false) {
+  const k = renk + (altin ? 'a' : ''); let c = _isik.get(k); if (c) return c;
+  c = document.createElement('canvas'); c.width = c.height = 128;
+  const t = c.getContext('2d'), [r, g, b] = renkRgb(renk), gr = t.createRadialGradient(64, 64, 0, 64, 64, 64);
+  if (altin) { gr.addColorStop(0, `rgba(${r},${g},${b},1)`); gr.addColorStop(.6, `rgba(${r},${g},${b},.36)`); }
+  else gr.addColorStop(0, `rgba(${r},${g},${b},1)`);
+  gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  t.fillStyle = gr; t.fillRect(0, 0, 128, 128); _isik.set(k, c); return c;
+}
 function renkRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 function parcaEkle(x, y, renk, n, hiz, boy, omur, yon = 0, yayilma = Math.PI * 2) {
   for (let i = 0; i < n && parcalar.length < 400; i++) {
@@ -954,17 +965,16 @@ function kare(simdi) {
       cx.save(); cx.fillStyle = 'rgba(0,0,0,.35)'; cx.beginPath(); cx.ellipse(ox, y0 + bh * .42, bw * .36, bh * .07, 0, 0, Math.PI * 2); cx.fill(); cx.restore();
       // arkasındaki renkli hale (lider daha parlak, nabız gibi atar)
       const nab = .5 + .5 * Math.sin(simdi / 180 + g.sira);
-      const ha = cx.createRadialGradient(ox, y, 0, ox, y, bw * .6);
-      ha.addColorStop(0, `rgba(${r},${gg},${bb},${Math.min(1, ((lider ? .42 : .22) + nab * .1) * YER.haleParlak) * (KARANLIK_ARKA ? .4 : 1) * efG})`); ha.addColorStop(1, `rgba(${r},${gg},${bb},0)`);
-      cx.save(); cx.globalCompositeOperation = 'lighter'; cx.fillStyle = ha; cx.fillRect(ox - bw * .6, y - bw * .6, bw * 1.2, bw * 1.2); cx.restore();
+      cx.save(); cx.globalCompositeOperation = 'lighter';
+      cx.globalAlpha = Math.min(1, Math.min(1, ((lider ? .42 : .22) + nab * .1) * YER.haleParlak) * (KARANLIK_ARKA ? .4 : 1) * efG);
+      cx.drawImage(isikResmi(renk), ox - bw * .6, y - bw * .6, bw * 1.2, bw * 1.2); cx.restore();
       // ayak tozu / hız izi (arkasından renkli kıvılcımlar)
       if (Math.random() < dt / (lider ? 22 : 45) * efI) parcaEkle(ox - bw * .42, y0 + bh * .3 * Math.random(), Math.random() < efB ? '#fff' : renk, 1, 260, lider ? 5 : 3.5, 550, Math.PI, .6);
       // birinci: hafif altın parıltı (taç yok)
       if (lider) {
         const ap = (.5 + .5 * Math.sin(simdi / 260)) * (KARANLIK_ARKA ? .3 : 1) - (KARANLIK_ARKA ? .14 : 0);   // karanlık arkada altın parıltı çok hafif
-        const al = cx.createRadialGradient(ox, y, 0, ox, y, bw * .62);
-        al.addColorStop(0, `rgba(255,205,70,${(.22 + ap * .12) * efG})`); al.addColorStop(.6, `rgba(255,190,50,${(.08 + ap * .05) * efG})`); al.addColorStop(1, 'rgba(255,190,50,0)');
-        cx.save(); cx.globalCompositeOperation = 'lighter'; cx.fillStyle = al; cx.fillRect(ox - bw * .62, y - bw * .62, bw * 1.24, bw * 1.24); cx.restore();
+        cx.save(); cx.globalCompositeOperation = 'lighter'; cx.globalAlpha = Math.max(0, Math.min(1, (.22 + ap * .12) * efG));
+        cx.drawImage(isikResmi('#ffcd46', true), ox - bw * .62, y - bw * .62, bw * 1.24, bw * 1.24); cx.restore();
         if (Math.random() < dt / 120) parcaEkle(ox + (Math.random() - .5) * bw * .6, y + (Math.random() - .5) * bh * .6, '#ffd75a', 1, 30, 2.5, 700, -Math.PI / 2, 1);
       }
     }
@@ -1070,8 +1080,11 @@ function tuvalBoyutla() {
   cv.width = Math.round(EKRAN.w * CIZ_K); cv.height = Math.round(EKRAN.h * CIZ_K);
   cx.imageSmoothingQuality = 'high';
 }
+const EKRAN_KARTI = (() => { try { const g = document.createElement('canvas').getContext('webgl'); const e = g && g.getExtension('WEBGL_debug_renderer_info'); return g ? String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)) : 'yok'; } catch { return 'bilinmiyor'; } })();
+const YAZILIM_CIZIM = /swiftshader|basic render|llvmpipe|software|yok/i.test(EKRAN_KARTI);
+if (SADECE && YAZILIM_CIZIM) { kademe = KADEME.length - 1; kademeUygula(); console.warn('Ekran kartı kullanılamıyor (' + EKRAN_KARTI + '): en hafif kademe'); }
 tuvalBoyutla();
-let _hizSon = 0, _hizToplam = 0, _hizSay = 0, _hizBas = 0, _hizYavas = 0, _hizHizli = 0, sonFps = 0, _hizMin = 1e9;
+let _kademeZaman = 0, _hizSon = 0, _hizToplam = 0, _hizSay = 0, _hizBas = 0, _hizYavas = 0, _hizHizli = 0, sonFps = 0, _hizMin = 1e9;
 function hizOlc(simdi) {
   if (_hizSon) { const d = simdi - _hizSon; if (d < 250) { _hizToplam += d; _hizSay++; if (d > 4) _hizMin = Math.min(_hizMin, d); } }   // pencere gizliyken gelen uzun boşlukları sayma
   _hizSon = simdi;
@@ -1082,13 +1095,15 @@ function hizOlc(simdi) {
   fpsGoster();
   // üst üste 2 yavaş ölçümde bir kademe hafifle, 4 hızlı ölçümde bir kademe geri dön
   _hizYavas = ort > ekran * 1.12 + 1 ? _hizYavas + 1 : 0; _hizHizli = ort < ekran * 1.04 + 0.4 ? _hizHizli + 1 : 0;
-  if (_hizYavas >= 2 && kademe < KADEME.length - 1) { kademe++; _hizYavas = 0; kademeUygula(); console.log('akıcılık: kademe', kademe, '· ort kare', ort.toFixed(1), 'ms'); }
-  else if (_hizHizli >= 4 && kademe > 0) { kademe--; _hizHizli = 0; kademeUygula(); }
+  // tuval boyu her değiştiğinde kısa bir takılma olur: en az 10 sn arayla değişir, geri yükselmek için 40 sn boyunca akıcı olmalı
+  if (simdi - _kademeZaman < 10000) return;
+  if (_hizYavas >= 2 && kademe < KADEME.length - 1) { kademe++; _hizYavas = 0; _kademeZaman = simdi; kademeUygula(); console.log('akıcılık: kademe', kademe, '· ort kare', ort.toFixed(1), 'ms'); }
+  else if (_hizHizli >= 26 && kademe > 0) { kademe--; _hizHizli = 0; _kademeZaman = simdi; kademeUygula(); }
 }
 // F tuşu: köşede kare hızı (FPS) ve akıcılık kademesi
 const fpsKutu = Object.assign(document.createElement('div'), { style: 'position:fixed;left:6px;top:6px;padding:3px 8px;background:rgba(0,0,0,.6);color:#9f9;font:12px monospace;border-radius:6px;display:none;z-index:9' });
 document.body.appendChild(fpsKutu);
-function fpsGoster() { if (fpsKutu.style.display !== 'none') fpsKutu.textContent = `${sonFps.toFixed(0)} FPS · kademe ${kademe} · ölçek ${CIZ_K}`; }
+function fpsGoster() { if (fpsKutu.style.display !== 'none') fpsKutu.textContent = `${sonFps.toFixed(0)} FPS · kademe ${kademe} · ölçek ${CIZ_K} · ${YAZILIM_CIZIM ? 'EKRAN KARTI KULLANILMIYOR' : 'ekran kartı: ' + EKRAN_KARTI.replace(/^ANGLE \(|\)$/g, '').slice(0, 60)}`; }
 addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') { fpsKutu.style.display = fpsKutu.style.display === 'none' ? 'block' : 'none'; fpsGoster(); } });
 
 
