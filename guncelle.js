@@ -103,58 +103,53 @@ async function gonder() {
 }
 
 // ---------- Diğer kopyalar: GitHub'dan indir ve kur ----------
-function dosyalar(kok, alt = '') {
-  const liste = [];
-  for (const g of fs.readdirSync(path.join(kok, alt), { withFileTypes: true })) {
-    const yol = path.join(alt, g.name);
-    if (!alt && KORUNAN.has(g.name)) continue;
-    if (g.isDirectory()) liste.push(...dosyalar(kok, yol)); else liste.push(yol);
-  }
-  return liste;
-}
 let calisiyor = false;
 async function guncelle() {
   if (anaKopya()) throw new Error('Bu bilgisayar ana kopya: değişiklikler buradan GitHub\'a gönderilir, buraya güncelleme inmez');
   if (calisiyor) throw new Error('Güncelleme zaten sürüyor');
   calisiyor = true;
-  const gecici = fs.mkdtempSync(path.join(os.tmpdir(), 'tiktok-yaris-'));
   try {
     const surum = await uzakSurum();
-    const r = await fetch(`https://codeload.github.com/${DEPO}/zip/${surum}`, { headers: { 'User-Agent': 'tiktok-yaris' } });
-    if (!r.ok) throw new Error('İndirilemedi (' + r.status + ')');
-    const zip = path.join(gecici, 'g.zip');
-    fs.writeFileSync(zip, Buffer.from(await r.arrayBuffer()));
-    const cik = path.join(gecici, 'c'); fs.mkdirSync(cik);
-    const tar = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe');
-    await calistir(fs.existsSync(tar) ? tar : 'tar', ['-xf', zip, '-C', cik]);
-    const ust = fs.readdirSync(cik).map(a => path.join(cik, a)).find(a => fs.statSync(a).isDirectory());
-    if (!ust || !fs.existsSync(path.join(ust, 'server.js'))) throw new Error('İndirilen paket bozuk');
-    // sadece içeriği değişen dosyaları yaz
+    // GitHub'daki dosya listesi (her dosyanın içerik özetiyle). Bilgisayardaki dosyanın özeti aynıysa indirilmez:
+    // sadece yeni ve değişmiş dosyalar iner.
+    const r = await fetch(`https://api.github.com/repos/${DEPO}/git/trees/${surum}?recursive=1`, { headers: { 'User-Agent': 'tiktok-yaris', Accept: 'application/vnd.github+json' } });
+    if (!r.ok) throw new Error('Dosya listesi alınamadı (' + r.status + ')');
+    const agac = await r.json();
+    if (agac.truncated) throw new Error('Dosya listesi eksik geldi');
+    const liste = agac.tree.filter(x => x.type === 'blob' && !KORUNAN.has(x.path.split('/')[0]));
+    const gerekli = liste.filter(x => {
+      let icerik; try { icerik = fs.readFileSync(path.join(KOK, x.path)); } catch { return true; }   // yoksa yeni dosya
+      return gitOzet(icerik) !== x.sha;                                                               // içerik farklıysa değişmiş
+    });
     let degisen = 0, paketDegisti = false;
-    for (const d of dosyalar(ust)) {
-      const yeni = fs.readFileSync(path.join(ust, d)), hedef = path.join(KOK, d);
-      let eski = null; try { eski = fs.readFileSync(hedef); } catch {}
-      if (eski && eski.equals(yeni)) continue;
+    for (const x of gerekli) {
+      const adres = `https://raw.githubusercontent.com/${DEPO}/${surum}/` + x.path.split('/').map(encodeURIComponent).join('/');
+      const c = await fetch(adres, { headers: { 'User-Agent': 'tiktok-yaris' } });
+      if (!c.ok) throw new Error(x.path + ' indirilemedi (' + c.status + ')');
+      const yeni = Buffer.from(await c.arrayBuffer());
+      if (gitOzet(yeni) !== x.sha) throw new Error(x.path + ' bozuk indi, tekrar dene');
+      const hedef = path.join(KOK, ...x.path.split('/'));
       fs.mkdirSync(path.dirname(hedef), { recursive: true });
       try { fs.writeFileSync(hedef, yeni); }
       catch (e) {   // çalışan .exe kilitli: eskisinin adı değiştirilir (Windows buna izin verir), yenisi yazılır
-        if (!/\.exe$/i.test(d)) throw e;
+        if (!/\.exe$/i.test(x.path)) throw e;
         try { fs.rmSync(hedef + '.eski', { force: true }); } catch {}
         fs.renameSync(hedef, hedef + '.eski'); fs.writeFileSync(hedef, yeni);
       }
       degisen++;
-      if (d === 'package.json' || d === 'package-lock.json') paketDegisti = true;
+      if (x.path === 'package.json' || x.path === 'package-lock.json') paketDegisti = true;
     }
     if (paketDegisti) await calistir(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'npm', 'install', '--omit=dev', '--no-audit', '--no-fund']);
     fs.mkdirSync(path.dirname(SURUM_DOSYA), { recursive: true });
     fs.writeFileSync(SURUM_DOSYA, surum);
     kisayolGuncelle();
-    return { degisen, surum };
+    return { degisen, surum, toplam: liste.length };
   } finally {
     calisiyor = false;
-    fs.rm(gecici, { recursive: true, force: true }, () => {});
   }
 }
+// git'in dosya özeti (blob sha1): GitHub'daki listeyle karşılaştırmak için
+function gitOzet(icerik) { return crypto.createHash('sha1').update('blob ' + icerik.length + '\0').update(icerik).digest('hex'); }
 
 module.exports = { durum, gonder, guncelle, sayfaSurumu, anaKopya, pinKontrol, kisayolGuncelle };
 
