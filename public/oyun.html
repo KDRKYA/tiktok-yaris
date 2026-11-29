@@ -519,7 +519,7 @@ function rozetCiz(s, yMerkez) {
   cx.font = '700 22px "Segoe UI", system-ui, sans-serif';
   const metin = String(s.puan);
   const w = 7 + IK + 6 + cx.measureText(metin).width + 11;
-  cx.fillStyle = 'rgba(14,22,38,.92)'; cx.strokeStyle = (typeof CANLI !== 'undefined' && CANLI && RENK[s.id]) ? RENK[s.id] + '99' : '#22324d'; cx.lineWidth = 2;
+  cx.fillStyle = 'rgba(14,22,38,.92)'; cx.strokeStyle = '#22324d';   // rozet kenarı sade kalır cx.lineWidth = 2;
   yuvarlak(cx, x, yMerkez - h / 2, w, h, 9); cx.fill(); cx.stroke();
   // TikTok'un kendi hediye ikonları (public/ikon/<şerit>.png): Lazer Çubuğu, GG, Gül, TikTok, Dondurma
   const ik = resim('ikon/' + s.id + '.png');
@@ -535,9 +535,9 @@ function rozetCiz(s, yMerkez) {
 function halkaCiz(x, y, w, h, t) {
   const yas = (performance.now() - t) / 1600; if (yas > 1) return;
   const a = yas < .15 ? yas / .15 : 1 - (yas - .15) / .85;
-  cx.save(); cx.globalAlpha = a;
-  cx.shadowColor = 'rgba(70,170,240,.9)'; cx.shadowBlur = 24;
-  cx.strokeStyle = 'rgba(70,170,240,.95)'; cx.lineWidth = 5;
+  cx.save(); cx.globalAlpha = a * 0.45;   // hafif: göze batmasın
+  cx.shadowColor = 'rgba(70,170,240,.7)'; cx.shadowBlur = 10;
+  cx.strokeStyle = 'rgba(70,170,240,.85)'; cx.lineWidth = 3;
   cx.beginPath(); cx.ellipse(x, y, w / 2, h / 2, 0, 0, Math.PI * 2); cx.stroke();
   cx.shadowBlur = 0; cx.setLineDash([7, 7]); cx.strokeStyle = 'rgba(220,235,255,.65)'; cx.lineWidth = 2.5;
   const don = performance.now() / 500;
@@ -596,8 +596,9 @@ function altVideoCiz() {
   cx.drawImage(altVideo, sx, sy, sw, sh, 0, y0, aw, ah);
 }
 // ---------- Canlılık efektleri: renkli şerit ışıkları, iz parçacıkları, vuruş patlaması, +1, lider tacı ----------
-const CANLI = false;                           // false = efektler kapalı (sade görünüm): hale, arkadan dökülen kıvılcımlar, zıplama yok
-const VURUS_EFEKT = false;                     // false = hediye değince hayvan öne atılmaz, lider büyümez, parlama halkası çıkmaz (sade)
+const CANLI = true;                            // hayvan efektleri: gölge, arkadaki renkli hale, iz kıvılcımları, lider parıltısı (güçleri 4 dk dönemlerle değişir)
+const VURUS_EFEKT = true;                      // jeton değince hayvan hafif öne atılır, lider biraz büyür, kıvılcım/halka çıkar. Uçan "+1" YOK
+const ZIPLAMA = false;                         // hayvanlar aşağı-yukarı zıplamaz (sadece sağa-sola)
 const KARANLIK_ARKA = true;                    // referans ekrandaki gibi: arka plandaki renkli ışıklar çok kısık, çizgiler sabit soluk mavi
 const RENK = { turkiye: '#ff2a4f', kurdistan: '#ffd21f', suriye: '#2fe08a', afghanistan: '#ff7a2f', azerbaycan: '#33b9ff' };
 const parcalar = [], yazilar = [];
@@ -651,8 +652,8 @@ function canliArka(simdi, satirlar) {
     // dikey de yumuşak olsun (kutu gibi durmasın)
     cx.fillStyle = gr; cx.save(); cx.beginPath(); cx.ellipse((EKRAN.x + x1) / 2, y, (x1 - EKRAN.x) / 2, SERIT_H * .48, 0, 0, Math.PI * 2); cx.fill(); cx.restore();
   }
-  const sp = (t % 5) / 5;   // her 5 sn'de bir çapraz ışık geçer
-  if (sp < .35) {
+  const sp = (t % 5) / 5;   // her 5 sn'de bir çapraz ışık geçer (şerit parıltısı açıkken bu kapalı: üst üste binmesin)
+  if (sp < .35 && !(typeof PARILTI !== 'undefined' && PARILTI.acik)) {
     const sx = EKRAN.x - 300 + (EKRAN.w + 600) * (sp / .35);
     const g = cx.createLinearGradient(sx - 120, 0, sx + 120, 0);
     g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.5, 'rgba(255,255,255,.07)'); g.addColorStop(1, 'rgba(255,255,255,0)');
@@ -939,24 +940,25 @@ function kare(simdi) {
     const burun = g.x + g.atil + (D ? Math.sin(g.kaymaFaz + D.faz[kk]) * D.kayma : 0);
     const lider = g.hedefSira === 0 && s.puan > 0;
     // koşarken hafif yaylanma (her hayvan farklı fazda)
-    const y = CANLI ? y0 - Math.abs(Math.sin(simdi * HIZ / 260 + g.sira * 1.3)) * SERIT_H * 0.035 : y0;   // kurtlar aşağı-yukarı oynamaz
+    const y = ZIPLAMA ? y0 - Math.abs(Math.sin(simdi * HIZ / 260 + g.sira * 1.3)) * SERIT_H * 0.035 : y0;   // kurtlar aşağı-yukarı oynamaz
     const b = 1 + g.buyu + (g.nb || 0), bw = dw * b, bh = dh * b, ox = burun - dw / 2;   // merkezden büyür
     if (CANLI) {
       const renk = RENK[s.id] || '#8fd0f5', [r, gg, bb] = renkRgb(renk);
+      const efG = D ? D.efGuc : .8, efI = D ? D.efIz : .7, efB = D ? D.efBeyaz : .3;   // dönemlere göre değişen efekt güçleri
       // yerdeki gölge
       cx.save(); cx.fillStyle = 'rgba(0,0,0,.35)'; cx.beginPath(); cx.ellipse(ox, y0 + bh * .42, bw * .36, bh * .07, 0, 0, Math.PI * 2); cx.fill(); cx.restore();
       // arkasındaki renkli hale (lider daha parlak, nabız gibi atar)
       const nab = .5 + .5 * Math.sin(simdi / 180 + g.sira);
       const ha = cx.createRadialGradient(ox, y, 0, ox, y, bw * .6);
-      ha.addColorStop(0, `rgba(${r},${gg},${bb},${Math.min(1, ((lider ? .42 : .22) + nab * .1) * YER.haleParlak) * (KARANLIK_ARKA ? .4 : 1)})`); ha.addColorStop(1, `rgba(${r},${gg},${bb},0)`);
+      ha.addColorStop(0, `rgba(${r},${gg},${bb},${Math.min(1, ((lider ? .42 : .22) + nab * .1) * YER.haleParlak) * (KARANLIK_ARKA ? .4 : 1) * efG})`); ha.addColorStop(1, `rgba(${r},${gg},${bb},0)`);
       cx.save(); cx.globalCompositeOperation = 'lighter'; cx.fillStyle = ha; cx.fillRect(ox - bw * .6, y - bw * .6, bw * 1.2, bw * 1.2); cx.restore();
       // ayak tozu / hız izi (arkasından renkli kıvılcımlar)
-      if (Math.random() < dt / (lider ? 22 : 45)) parcaEkle(ox - bw * .42, y0 + bh * .3 * Math.random(), Math.random() < .3 ? '#fff' : renk, 1, 260, lider ? 5 : 3.5, 550, Math.PI, .6);
+      if (Math.random() < dt / (lider ? 22 : 45) * efI) parcaEkle(ox - bw * .42, y0 + bh * .3 * Math.random(), Math.random() < efB ? '#fff' : renk, 1, 260, lider ? 5 : 3.5, 550, Math.PI, .6);
       // birinci: hafif altın parıltı (taç yok)
       if (lider) {
         const ap = (.5 + .5 * Math.sin(simdi / 260)) * (KARANLIK_ARKA ? .3 : 1) - (KARANLIK_ARKA ? .14 : 0);   // karanlık arkada altın parıltı çok hafif
         const al = cx.createRadialGradient(ox, y, 0, ox, y, bw * .62);
-        al.addColorStop(0, `rgba(255,205,70,${.22 + ap * .12})`); al.addColorStop(.6, `rgba(255,190,50,${.08 + ap * .05})`); al.addColorStop(1, 'rgba(255,190,50,0)');
+        al.addColorStop(0, `rgba(255,205,70,${(.22 + ap * .12) * efG})`); al.addColorStop(.6, `rgba(255,190,50,${(.08 + ap * .05) * efG})`); al.addColorStop(1, 'rgba(255,190,50,0)');
         cx.save(); cx.globalCompositeOperation = 'lighter'; cx.fillStyle = al; cx.fillRect(ox - bw * .62, y - bw * .62, bw * 1.24, bw * 1.24); cx.restore();
         if (Math.random() < dt / 120) parcaEkle(ox + (Math.random() - .5) * bw * .6, y + (Math.random() - .5) * bh * .6, '#ffd75a', 1, 30, 2.5, 700, -Math.PI / 2, 1);
       }
@@ -1015,7 +1017,13 @@ function kare(simdi) {
       if (JETON_NABIZ) { g.nb = g.nb || 0; g.nbV = (g.nbV || 0) + NA.tekme; }
       // değdi: sayaç 1 artar, hayvan bir tık ilerler
       if (u.sayar && bekleyen[u.id] > 0) { bekleyen[u.id]--; sat.s.puan++; hedefleriHesapla(); }
-      // değme anındaki kıvılcım patlaması ve uçan "+1" kaldırıldı (TikTok "tekrarlayan tetikleyici" ihlali; referans kadar sade)
+      // değme anı: küçük kıvılcım patlaması ve/veya ince halka (türü ve miktarı 4 dk dönemlerle değişir). Uçan "+1" yazısı YOK
+      if (CANLI) {
+        const tip = D ? D.efTip : 0, mik = D ? D.efVurus : .7, renk = RENK[u.id] || '#8fd0f5';
+        const vx = g.x - (g.meta.w * (SERIT_H * HAYVAN_BOY * (YER.hayvanBoy || 1)) / g.meta.h) * 0.25;
+        if (tip !== 1) parcaEkle(vx, sat.y, Math.random() < (D ? D.efBeyaz : .3) ? '#fff' : renk, Math.round(3 + 5 * mik * (tip === 2 ? .6 : 1)), 170, 2.6, 420);
+        if (tip !== 0 && (!g.halka || simdi - g.halka > 1600)) g.halka = simdi;
+      }
       g.son = g.son.filter(t => simdi - t < 1500); g.son.push(simdi);
       if (VURUS_EFEKT && g.son.length >= 3) g.halka = simdi;   // seri gelirse parlama halkası
       continue;

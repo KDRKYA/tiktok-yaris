@@ -45,6 +45,13 @@
     ['nabizSonum', 0.45, 0.70, 0.06, 0.05],   // geri otururken esneme (küçük = biraz daha esner)
   ];
 
+  // [alan, alt, üst, en az fark, ek fark] — her dönem farklı ama hep hafif (göze batmaz)
+  const EFEKT = [
+    ['efGuc',   0.55, 1.0, 0.15, 0.1],    // hale ve lider parıltısının gücü
+    ['efIz',    0.35, 1.0, 0.2, 0.15],    // arkadan dökülen iz kıvılcımlarının sıklığı
+    ['efVurus', 0.45, 1.0, 0.15, 0.1],    // jeton değince çıkan kıvılcım miktarı
+    ['efBeyaz', 0.10, 0.45, 0.1, 0.08],   // kıvılcımlarda beyaz oranı (kalanı şerit rengi)
+  ];
   const onbellek = [];
   function profil(i) {
     if (i < 0) i = 0;
@@ -57,6 +64,10 @@
     p.ton = i === 0 ? r() * 360 : (profil(i - 1).ton + (r() < 0.5 ? -1 : 1) * (70 + 90 * r()) + 360) % 360;
     p.hayvan = []; p.faz = [];
     for (let k = 0; k < KURT; k++) { p.hayvan.push(0.9 + 0.2 * r()); p.faz.push(r() * Math.PI * 2); }
+    // hayvan efektleri (hale, iz kıvılcımları, değme patlaması): ayrı üreteç, yukarıdaki değerleri hiç değiştirmez
+    const re = rastgele(TOHUM * 31 + i * 101 + 7);
+    for (const [ad, alt, ust, fark, ek] of EFEKT) p[ad] = i === 0 ? alt + (ust - alt) * (0.25 + 0.5 * re()) : uzaklas(profil(i - 1)[ad], re(), re(), alt, ust, fark, ek);
+    p.efTip = Math.floor(re() * 3);   // değme efekti: 0 kıvılcım, 1 halka, 2 ikisi birden (hafif)
     return (onbellek[i] = p);
   }
 
@@ -73,6 +84,8 @@
     if (u > DONEM - GECIS) { w = yumusak((u - (DONEM - GECIS)) / GECIS); b = profil(i + 1); }
     const d = { donem: i, saniye: t, gecis: w };
     for (const [ad] of ALANLAR) d[ad] = karis(a[ad], b[ad], w);
+    for (const [ad] of EFEKT) d[ad] = karis(a[ad], b[ad], w);
+    d.efTip = a.efTip;
     d.ton = aciKaris(a.ton, b.ton, w);
     // dönem içi çok yavaş dalgalanma (birbirine bölünmeyen periyotlar → tekrar etmez)
     d.kosu *= 1 + 0.012 * Math.sin(t * 0.0731) + 0.008 * Math.sin(t * 0.1737 + 1.3);
