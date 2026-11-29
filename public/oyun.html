@@ -228,24 +228,14 @@ const EKRAN_FILTRE = `contrast(${EKRAN_KONTRAST}) saturate(${EKRAN_DOYGUNLUK}) b
 // Hayvan görselleri ekranda en fazla ~150 px boyunda çiziliyor ama kaynak kareler 220-245 px.
 // Kopya %60 boyda tutulur: bellek ~3 kat azalır, her karede çizim hızlanır (yayında donmayı azaltır), görüntü farkı yok.
 const HAYVAN_KOPYA_OLCEK = 0.6;
-function hayvanKopya(g, hedef = null) {   // kontrastlı, parlaklığı ayarlı ve küçültülmüş sprite kopyası
+function hayvanKopya(g, hedef = null, img = g.img) {   // kontrastlı, parlaklığı ayarlı ve küçültülmüş sprite kopyası
   const m = g.meta, sut = m.sutun || m.kare;
   const fw = Math.round(m.w * HAYVAN_KOPYA_OLCEK), fh = Math.round(m.h * HAYVAN_KOPYA_OLCEK);   // kare boyu tam sayı: kareler birbirine taşmaz
-  const satir = Math.round(g.img.naturalHeight / m.h);
+  const satir = Math.round(img.naturalHeight / m.h);
   const c = hedef || document.createElement('canvas'); c.width = fw * sut; c.height = fh * satir;
   const k = c.getContext('2d'); k.clearRect(0, 0, c.width, c.height); k.imageSmoothingQuality = 'high';
-  const parlak = YER.hayvanParlak !== 1 ? ` brightness(${YER.hayvanParlak})` : '';
-  const bayrak = Math.max(0, Math.min(1, YER.bayrakSaydam ?? 1));
-  // Bayrak ayrı katman: altta bayraksız (gri tonlu, gölgeleri duran) hayvan gövdesi, üstünde bayraklı hâli 'bayrakSaydam' kadar
-  if (bayrak < 1) {
-    k.filter = EKRAN_FILTRE + ' grayscale(1) brightness(0.62)' + parlak;
-    k.drawImage(g.img, 0, 0, m.w * sut, m.h * satir, 0, 0, c.width, c.height);
-  }
-  if (bayrak > 0) {
-    k.globalAlpha = bayrak; k.filter = EKRAN_FILTRE + parlak;
-    k.drawImage(g.img, 0, 0, m.w * sut, m.h * satir, 0, 0, c.width, c.height);
-    k.globalAlpha = 1;
-  }
+  k.filter = EKRAN_FILTRE + (YER.hayvanParlak !== 1 ? ` brightness(${YER.hayvanParlak})` : '');
+  k.drawImage(img, 0, 0, m.w * sut, m.h * satir, 0, 0, c.width, c.height);
   k.filter = 'none';
   g.kw = fw; g.kh = fh; return c;
 }
@@ -260,6 +250,7 @@ function hayvanlariYenile() {
   _hayvanZaman = setTimeout(() => {
     for (const g of Object.values(gorsel)) if (g.img.complete && g.img.naturalWidth) {
       try { g.kontrastli = hayvanKopya(g, g.kontrastli); } catch {}
+      if (g.dogalImg && g.dogalImg.complete && g.dogalImg.naturalWidth) try { g.dogal = hayvanKopya(g, g.dogal, g.dogalImg); } catch {}
     }
   }, 250);
 }
@@ -440,6 +431,9 @@ async function spritelariYukle() {
     const im = new Image(); im.src = 'sprites/' + id + '.png';
     gorsel[id] = { img: im, meta: spriteMeta[id], x: BURUN_MIN, sira: 0, hedefSira: 0, atil: 0, buyu: 0, nb: 0, nbV: 0, halka: 0, son: [] };
     im.onload = () => { try { gorsel[id].kontrastli = hayvanKopya(gorsel[id]); } catch (e) { console.warn('hayvan kopyası', e); } };   // kontrastlı, küçültülmüş kopya (bir kez)
+    // bayraksız orijinal hayvan (araclar/dogal_hayvan_hazirla.py): bayrak kapandıkça altından bu çıkar
+    const di = new Image(); di.src = 'sprites/' + id + '-dogal.png'; gorsel[id].dogalImg = di;
+    di.onload = () => { try { gorsel[id].dogal = hayvanKopya(gorsel[id], null, di); } catch (e) { console.warn('orijinal hayvan', e); } };
   }
 }
 
@@ -957,10 +951,17 @@ function kare(simdi) {
       }
     }
     if (g.halka) halkaCiz(burun - dw * 0.42, y, dw * 0.78, SERIT_H * 0.96, g.halka);
-    const hs = YER.hayvanSaydam ?? 1; if (hs < 1) { cx.save(); cx.globalAlpha = Math.max(0, hs); }   // hayvanın silikliği (panelden)
-    if (g.kontrastli) { const sut = m.sutun || m.kare; cx.drawImage(g.kontrastli, (fr % sut) * g.kw, Math.floor(fr / sut) * g.kh, g.kw, g.kh, ox - bw / 2, y - bh / 2 + SERIT_H * 0.02, bw, bh); }
+    const hs = Math.max(0, YER.hayvanSaydam ?? 1);   // hayvanın silikliği (panelden)
+    // bayrak panelden değişince bir anda değil, ~0.6 sn.de yumuşakça kapanır/açılır; kapalıyken orijinal hayvan görünür
+    const bHedef = Math.max(0, Math.min(1, YER.bayrakSaydam ?? 1));
+    g.bayrakA = g.bayrakA === undefined ? bHedef : g.bayrakA + Math.sign(bHedef - g.bayrakA) * Math.min(Math.abs(bHedef - g.bayrakA), dt / 600);
+    const bA = g.dogal ? g.bayrakA : 1;
+    if (g.dogal && bA < 1) { const sut = m.sutun || m.kare; cx.save(); cx.globalAlpha = hs; cx.drawImage(g.dogal, (fr % sut) * g.kw, Math.floor(fr / sut) * g.kh, g.kw, g.kh, ox - bw / 2, y - bh / 2 + SERIT_H * 0.02, bw, bh); cx.restore(); }
+    cx.save(); cx.globalAlpha = hs * bA;
+    if (bA <= 0) {}
+    else if (g.kontrastli) { const sut = m.sutun || m.kare; cx.drawImage(g.kontrastli, (fr % sut) * g.kw, Math.floor(fr / sut) * g.kh, g.kw, g.kh, ox - bw / 2, y - bh / 2 + SERIT_H * 0.02, bw, bh); }
     else if (g.img.complete && g.img.naturalWidth) cx.drawImage(g.img, (fr % (m.sutun || m.kare)) * m.w, Math.floor(fr / (m.sutun || m.kare)) * m.h, m.w, m.h, ox - bw / 2, y - bh / 2 + SERIT_H * 0.02, bw, bh);
-    if (hs < 1) cx.restore();
+    cx.restore();
     if (HAYVAN_YAZI) {   // referanstaki gibi: hayvanın gövdesinde kanal adı (büyük, kalın, gövdeyi kaplar)
       cx.save(); cx.font = `700 ${Math.round(bh * HAYVAN_YAZI_BOY)}px "Segoe UI", system-ui, sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle';
       const tx = ox + bw * 0.03, ty = y + SERIT_H * 0.03;
@@ -1047,7 +1048,7 @@ function soket() {
       const eskiOda = YER.odaParlak, eskiHayvan = YER.hayvanParlak, eskiBayrak = YER.bayrakSaydam;
       for (const k of Object.keys(YER)) if (Number.isFinite(m.yer[k])) YER[k] = m.yer[k];
       if (YER.odaParlak !== eskiOda) arkaCiz();   // oda parlaklığı arka plana bir kez işlenir
-      if (YER.hayvanParlak !== eskiHayvan || YER.bayrakSaydam !== eskiBayrak) hayvanlariYenile();
+      if (YER.hayvanParlak !== eskiHayvan) hayvanlariYenile();
     }
     if (m.tip === 'durum') {
       if (m.surum) { if (window.yukluSurum && window.yukluSurum !== m.surum) return location.reload(); window.yukluSurum = m.surum; }   // GitHub'dan güncellendi: yeni kodu yükle
