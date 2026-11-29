@@ -148,7 +148,7 @@ async function guncelle() {
   }
 }
 
-module.exports = { durum, gonder, guncelle, sayfaSurumu, anaKopya, pinKontrol };
+module.exports = { durum, gonder, guncelle, sayfaSurumu, anaKopya, pinKontrol, kisayolGuncelle };
 
 // node guncelle.js pin 1234  -> bu bilgisayarın güncelleme PIN'ini ayarlar
 if (require.main === module && process.argv[2] === 'pin' && /^\d{4,8}$/.test(process.argv[3] || '')) { pinAyarla(process.argv[3]); console.log('PIN ayarlandı'); }

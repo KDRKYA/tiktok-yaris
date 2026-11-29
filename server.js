@@ -18,7 +18,8 @@ fs.mkdirSync(VERI, { recursive: true });
 // Bu bilgisayara özel ayarlar (GitHub'a gitmez, güncellemede ezilmez): { "altVideo": "video/alt-video.mp4", "videoBas": 0 }
 let YEREL = {};
 try { YEREL = JSON.parse(fs.readFileSync(path.join(KOK, 'yerel.json'), 'utf8')); } catch {}
-const SAYFA_SURUM = guncelleme.sayfaSurumu();   // değişince açık oyun/panel sayfaları kendini yeniler
+const SAYFA_SURUM = guncelleme.sayfaSurumu();
+if (!guncelleme.anaKopya()) guncelleme.kisayolGuncelle();   // eski kurulumda masaüstü kısayolu uygulamaya (exe) çevrilsin   // değişince açık oyun/panel sayfaları kendini yeniler
 
 // ---------- Kalıcı durum ----------
 const VARSAYILAN = {
