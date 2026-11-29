@@ -234,6 +234,7 @@
           <div class="ses-satir"><span>🏳️ Bayrak görünürlüğü</span><button class="kucuk" data-yer="bayrakSaydam" data-adim="-0.05">−</button><input type="range" id="yer_bayrakSaydam" min="0" max="1" step="0.01"><button class="kucuk" data-yer="bayrakSaydam" data-adim="0.05">+</button><b id="yerYazi_bayrakSaydam">–</b></div>
           <label style="display:flex;align-items:center;gap:8px;margin:2px 0 8px;cursor:pointer"><input type="checkbox" id="bayrakTek" checked style="width:18px;height:18px"> <b>Bayrakların hepsi tek barla</b> <span style="opacity:.7;font-size:12px">(tiki kaldır: her hayvan ayrı)</span></label>
           <div id="bayrakAyri" style="display:none;margin:0 0 8px 12px"></div>
+          <div class="ses-satir"><span>🔤 Jeton harfi</span><button class="kucuk" data-yer="harfBoy" data-adim="-0.1">−</button><input type="range" id="yer_harfBoy" min="0" max="2" step="0.05"><button class="kucuk" data-yer="harfBoy" data-adim="0.1">+</button><b id="yerYazi_harfBoy">–</b></div>
           <div class="ses-satir"><span>👻 Hayvan görünürlüğü</span><button class="kucuk" data-yer="hayvanSaydam" data-adim="-0.05">−</button><input type="range" id="yer_hayvanSaydam" min="0.1" max="1" step="0.01"><button class="kucuk" data-yer="hayvanSaydam" data-adim="0.05">+</button><b id="yerYazi_hayvanSaydam">–</b></div>
           <div class="ses-satir"><span>📏 Hayvan boyu</span><button class="kucuk" data-yer="hayvanBoy" data-adim="-0.05">−</button><input type="range" id="yer_hayvanBoy" min="0.5" max="1.5" step="0.01"><button class="kucuk" data-yer="hayvanBoy" data-adim="0.05">+</button><b id="yerYazi_hayvanBoy">–</b></div>
           <div class="ses-satir"><span>💡 Hayvan ışığı</span><button class="kucuk" data-yer="hayvanParlak" data-adim="-0.05">−</button><input type="range" id="yer_hayvanParlak" min="0.3" max="1.6" step="0.01"><button class="kucuk" data-yer="hayvanParlak" data-adim="0.05">+</button><b id="yerYazi_hayvanParlak">–</b></div>
@@ -446,12 +447,12 @@ document.querySelectorAll('[data-ses]').forEach(b => b.addEventListener('click',
 // ---- Yerleşim (üst oyunun ölçeği, alt videonun yatay kaydırması) ----
 const KESME = [['oyunUst', '📺 Oyun üstü'], ['oyunAlt', '📺 Oyun altı'], ['oyunSol', '📺 Oyun solu'], ['oyunSag', '📺 Oyun sağı'], ['videoKirp', '🎬 Video üstü'], ['videoAlt', '🎬 Video altı'], ['videoSol', '🎬 Video solu'], ['videoSag', '🎬 Video sağı']];
 $('#kesmeSatirlar').innerHTML = KESME.map(([k, ad]) => `<div class="ses-satir"><span>${ad}</span><button class="kucuk" data-yer="${k}" data-adim="-0.01">−</button><input type="range" id="kes_${k}" min="0" max="0.4" step="0.005"><button class="kucuk" data-yer="${k}" data-adim="0.01">+</button><b id="kesYazi_${k}">–</b></div>`).join('');
-const YER_ALANLAR = ['bayrakSaydam', 'hayvanSaydam', 'hayvanBoy', 'odaParlak', 'hayvanParlak', 'cizgiParlak', 'haleParlak', 'ust', 'videoX', 'oyunX', 'oyunY', 'videoY', 'videoZoom', ...KESME.map(x => x[0])];
-const PARLAK = { bayrakSaydam: [0, 1], hayvanSaydam: [0.1, 1], hayvanBoy: [0.5, 1.5], odaParlak: [0.3, 1.6], hayvanParlak: [0.3, 1.6], cizgiParlak: [0.1, 1.8], haleParlak: [0, 2.5] };   // parlaklık ayarları (1 = normal)
+const YER_ALANLAR = ['harfBoy', 'bayrakSaydam', 'hayvanSaydam', 'hayvanBoy', 'odaParlak', 'hayvanParlak', 'cizgiParlak', 'haleParlak', 'ust', 'videoX', 'oyunX', 'oyunY', 'videoY', 'videoZoom', ...KESME.map(x => x[0])];
+const PARLAK = { harfBoy: [0, 2], bayrakSaydam: [0, 1], hayvanSaydam: [0.1, 1], hayvanBoy: [0.5, 1.5], odaParlak: [0.3, 1.6], hayvanParlak: [0.3, 1.6], cizgiParlak: [0.1, 1.8], haleParlak: [0, 2.5] };   // parlaklık ayarları (1 = normal)
 const DIKEY = ['oyunY', 'videoY', 'videoZoom', ...Object.keys(PARLAK)];   // id'leri yer_<alan> olan ek ayarlar
 const SAHNE_ORAN = 896 / 1920;   // üst sahnenin tuvaldeki yüksekliği (ölçek 1'de)
 let yerSunucuEski = false, yerOyunEski = false, yerSonDegisim = 0;
-let yerDeger = { bayrakSaydam: 1, hayvanSaydam: 1, hayvanBoy: 1, odaParlak: 1, hayvanParlak: 1, cizgiParlak: 1, haleParlak: 1, ust: 1, videoX: 0, oyunX: 0, oyunY: 0, videoY: 0, videoZoom: 1, oyunSol: 0, oyunSag: 0, oyunUst: 0, oyunAlt: 0, videoKirp: 0, videoAlt: 0, videoSol: 0, videoSag: 0 }, yerSurukle = false, yerZaman = null, yerBekleyen = {};
+let yerDeger = { harfBoy: 1, bayrakSaydam: 1, hayvanSaydam: 1, hayvanBoy: 1, odaParlak: 1, hayvanParlak: 1, cizgiParlak: 1, haleParlak: 1, ust: 1, videoX: 0, oyunX: 0, oyunY: 0, videoY: 0, videoZoom: 1, oyunSol: 0, oyunSag: 0, oyunUst: 0, oyunAlt: 0, videoKirp: 0, videoAlt: 0, videoSol: 0, videoSag: 0 }, yerSurukle = false, yerZaman = null, yerBekleyen = {};
 function yerGoster(y) {
   yerDeger = { ...yerDeger, ...y };
   const kutuH = $('#yerOnizleme').clientHeight || 320;
@@ -468,6 +469,7 @@ function yerGoster(y) {
   for (const k of ['oyunY', 'videoY']) $('#yerYazi_' + k).textContent = yerDeger[k] === 0 ? 'orta' : (yerDeger[k] < 0 ? 'yukarı ' : 'aşağı ') + Math.round(Math.abs(yerDeger[k]) * 100) + '%';
   $('#yerYazi_videoZoom').textContent = Math.round(yerDeger.videoZoom * 100) + '%';
   for (const k of Object.keys(PARLAK)) { const e = $('#yerYazi_' + k); if (e) e.textContent = Math.round(yerDeger[k] * 100) + '%'; }
+  $('#yerYazi_harfBoy').textContent = yerDeger.harfBoy <= 0.01 ? 'kapalı' : Math.round(yerDeger.harfBoy * 100) + '%';
   const tek = (yerDeger.bayrakTek ?? 1) >= 0.5;
   $('#bayrakTek').checked = tek; $('#bayrakAyri').style.display = tek ? 'none' : '';
   $('#yer_bayrakSaydam').closest('.ses-satir').style.opacity = tek ? '' : '.4';

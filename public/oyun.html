@@ -90,6 +90,8 @@ const HARFLER = 'ABCDE';
 function seritHarf(id) { const i = seritler.findIndex(s => s.id === id); return i >= 0 ? HARFLER[i % HARFLER.length] : ''; }
 function harfYaz(x, y, boy, harf, alfa = 1) {   // ortada kalın beyaz harf, koyu kenarlı
   if (!JETON_HARF || !harf) return;
+  const hb = YER.harfBoy ?? 1; if (hb <= 0.01) return;   // panelden 'Jeton harfi': 0 = kapalı, 1 = normal, 2 = iki kat
+  boy *= hb;
   cx.save(); cx.globalAlpha *= alfa; cx.font = `900 ${Math.round(boy)}px "Segoe UI", system-ui, sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle';
   cx.lineJoin = 'round'; cx.lineWidth = Math.max(2, boy * 0.2); cx.strokeStyle = 'rgba(0,0,0,.75)'; cx.strokeText(harf, x, y + boy * 0.04);
   cx.fillStyle = '#fff'; cx.fillText(harf, x, y + boy * 0.04); cx.restore();
@@ -497,7 +499,7 @@ function avatarCiz(x, y, r, foto, alfa, harf = '') {
   cx.beginPath(); cx.arc(x, y, r, 0, Math.PI * 2); cx.clip();
   if (foto && foto.complete && foto.naturalWidth) cx.drawImage(foto, x - r, y - r, r * 2, r * 2);
   else { cx.save(); cx.fillStyle = '#cfd6de'; cx.fillRect(x - r, y - r, r * 2, r * 2); cx.translate(x - r, y - r); cx.scale(r / 20, r / 20); cx.fillStyle = '#7a8594'; cx.fill(bos); cx.restore(); }
-  if (JETON_HARF && harf) { cx.fillStyle = 'rgba(0,0,0,.38)'; cx.fillRect(x - r, y - r, r * 2, r * 2); harfYaz(x, y, r * 1.25, harf); }
+  if (JETON_HARF && harf && (YER.harfBoy ?? 1) > 0.01) { cx.fillStyle = 'rgba(0,0,0,.38)'; cx.fillRect(x - r, y - r, r * 2, r * 2); harfYaz(x, y, r * 1.25, harf); }
   cx.restore();
 }
 // Hediye ikonları referans videodaki gibi "nefes alır": hepsi birlikte yavaşça kararır, sonra canlı renkle parlar
@@ -563,7 +565,7 @@ if (altVideo) {
 }
 if (altVideo) { altVideo.setAttribute('playsinline', ''); altVideo.play().catch(() => {}); addEventListener('pointerdown', () => altVideo.paused && altVideo.play().catch(() => {})); }
 // Yerleşim (panelden ayarlanır): ust = üst sahnenin ölçeği, videoX = videonun yatay kaydırması (-1 sol, 0 orta, 1 sağ)
-const YER = { bayrakTek: 1, bayrakSaydam: 1, hayvanSaydam: 1, hayvanBoy: 1, odaParlak: 1, hayvanParlak: 1, cizgiParlak: 1, haleParlak: 1, ust: 1, videoX: 0, oyunX: 0, oyunY: 0, videoY: 0, videoZoom: 1, oyunSol: 0, oyunSag: 0, oyunUst: 0, oyunAlt: 0, videoKirp: 0, videoAlt: 0, videoSol: 0, videoSag: 0 };
+const YER = { harfBoy: 1, bayrakTek: 1, bayrakSaydam: 1, hayvanSaydam: 1, hayvanBoy: 1, odaParlak: 1, hayvanParlak: 1, cizgiParlak: 1, haleParlak: 1, ust: 1, videoX: 0, oyunX: 0, oyunY: 0, videoY: 0, videoZoom: 1, oyunSol: 0, oyunSag: 0, oyunUst: 0, oyunAlt: 0, videoKirp: 0, videoAlt: 0, videoSol: 0, videoSag: 0 };
 // oyunX: üstteki oyunun yatay kaydırması (-1 sol, 1 sağ; genişliğin %25'i kadar). oyunSol/oyunSag: üstteki oyunun yanlarından kesilen pay, yeri koyu kalır. oyunUst/oyunAlt: üstünden/altından kesilir, kalan kısım yukarı toplanır, video da o kadar yukarı uzar (0-0.4)
 // videoKirp/videoAlt/videoSol/videoSag: videonun GÖRÜNEN kısmının üst/alt/sol/sağından kesilen pay (0-0.4); kalan kısım alanı doldurur
 const OYUN_KAYMA = 0.25;
