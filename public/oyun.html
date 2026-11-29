@@ -889,7 +889,9 @@ function degisimBildir(simdi, D) {
 }
 
 let onceki = performance.now(), yenilemeMs = 1000 / 60, yenilemeOnceki = performance.now(), cizgiFaz = 0;
+let _jsToplam = 0, _jsSay = 0, sonJs = 0;
 function kare(simdi) {
+  const _jsBas = performance.now();
   const dt = Math.min(50, simdi - onceki); onceki = simdi;
   // Koşu karesi ekran yenilemesine kilitli: 60 Hz'de (OBS) her yenilemede TAM 1 kare, 30 Hz'de tam 2 kare.
   // Yenileme aralığı yumuşatılarak ölçülür; anlık gecikmeler kare atlatmaz (koşu sıçramaz, en fazla bir an yavaşlar).
@@ -908,11 +910,11 @@ function kare(simdi) {
   if (!SADECE && YER.oyunSol || YER.oyunSag || YER.oyunUst || YER.oyunAlt) {   // oyunun kenarlarını kes (üst kesilince sahne yukarı kayar)
     cx.beginPath(); cx.rect(W * YER.oyunSol, DUVAR_ALT * YER.oyunUst, W * Math.max(.1, 1 - YER.oyunSol - YER.oyunSag), DUVAR_ALT * Math.max(.1, 1 - YER.oyunUst - YER.oyunAlt)); cx.clip();
   }
-  cx.drawImage(arka, 0, 0);
-  odaIsiklari(simdi, dt);
-  cx.save(); ekranYolu(cx); cx.clip();
+  if (!SADECE) { cx.drawImage(arka, 0, 0); odaIsiklari(simdi, dt); }   // uygulama penceresinde oda/TV görünmez: hiç çizilmez
+  cx.save(); if (!SADECE) { ekranYolu(cx); cx.clip(); }
   // ekrandaki arka plan (dağlar) yavaşça yakınlaşır ve kayar: kamera hafifçe geziniyor gibi (dönemlerle değişir)
-  if (D) {
+  if (SADECE) arkaOnbellekCiz(simdi, D);
+  else if (D) {
     const z = D.zoom, sw = EKRAN.w / z, sh = EKRAN.h / z, px = (EKRAN.w - sw) / 2, py = (EKRAN.h - sh) / 2;
     cx.drawImage(arka, EKRAN.x + px + D.panX * px, EKRAN.y + py + D.panY * py, sw, sh, EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
   }
@@ -1002,7 +1004,7 @@ function kare(simdi) {
       cx.fillStyle = '#fff'; cx.fillText(HAYVAN_YAZI, 0, 0); cx.restore();
     }
   }
-  if (CANLI) parcaCiz(dt);
+  if (CANLI && PERF < 3) parcaCiz(dt);
   // çizgiler (renkleri yavaşça gökkuşağı gibi döner)
   // çizgiler: akış hızı, yüksekliği ve parlaklığı dönemlerle değişir (hız birikimli: değişirken sıçramaz)
   cizgiFaz += dt / 1000 * CIZGI_HIZ * (D ? D.cizgiHiz : 1);
@@ -1050,7 +1052,7 @@ function kare(simdi) {
     if (AVATAR_GOSTER) avatarCiz(bas + (son - bas) * ee, sat.y, AVATAR_BOY, u.foto, alfa, seritHarf(u.id));
   }
   // ekranın renk tonu ve parlaklığı dönemlerle çok yavaş değişir (çizgiler, kurtlar, rozetler, arka plan birlikte)
-  if (D) {
+  if (D && PERF < 3) {
     cx.save();
     if (PERF < 1) {   // soft-light pahalı: zayıf bilgisayarda atlanır
       cx.globalCompositeOperation = 'soft-light'; cx.fillStyle = `hsla(${D.ton.toFixed(1)},70%,55%,${(D.tonA * 2.2).toFixed(3)})`;
@@ -1065,13 +1067,31 @@ function kare(simdi) {
   if (!SADECE) cx.drawImage(cam, 0, 0);   // tüp camı / kenar gölgesi sadece TV görünümünde
   if (!SADECE && ustYazi && ustYazi.complete && ustYazi.naturalWidth) { const Y = SAHNE.ustYazi; cx.drawImage(ustYazi, Y.x, Y.y, Y.w, Y.h); }   // yazı oyunun üstünde
   cx.restore();
+  _jsToplam += performance.now() - _jsBas; _jsSay++;
   requestAnimationFrame(kare);
+}
+// Uygulama penceresi: dağlı arka plan (yakınlaşma/kayma dahil) küçük bir tuvale ~8 kez/sn hazırlanır, her karede sadece o basılır
+// (her karede 1080x1920'lik resmi iki kez basmak yerine). Kayma çok yavaş olduğu için fark görünmez.
+let _arkaC = null, _arkaZ = -1e9;
+function arkaOnbellekCiz(simdi, D) {
+  const w = cv.width, h = cv.height;
+  if (!_arkaC) _arkaC = document.createElement('canvas');
+  if (_arkaC.width !== w || _arkaC.height !== h) { _arkaC.width = w; _arkaC.height = h; _arkaZ = -1e9; }
+  if (simdi - _arkaZ > 120) {
+    const c = _arkaC.getContext('2d');
+    if (D) {
+      const z = D.zoom, sw = EKRAN.w / z, sh = EKRAN.h / z, px = (EKRAN.w - sw) / 2, py = (EKRAN.h - sh) / 2;
+      c.drawImage(arka, EKRAN.x + px + D.panX * px, EKRAN.y + py + D.panY * py, sw, sh, 0, 0, w, h);
+    } else c.drawImage(arka, EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h, 0, 0, w, h);
+    _arkaZ = simdi;
+  }
+  cx.drawImage(_arkaC, EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
 }
 // ---------- Sadece-oyun (uygulama penceresi) hız ayarı ----------
 // Tuval 1080x1920 yerine sadece yarış ekranı kadar (4 kat az piksel). Bilgisayar yetişemezse (kare süresi uzunsa)
 // çizim çözünürlüğü kendiliğinden kademe kademe düşer: görüntü biraz yumuşar ama akıcı olur. ?kalite=0.7 ile elle de verilir.
 // Kademeler: [çizim ölçeği, efekt seviyesi]. Efekt 1: renk tonu katmanı ve şerit ışıkları kapanır; 2: hale, iz kıvılcımı ve parıltı da kapanır.
-const KADEME = [[1, 0], [0.85, 0], [0.85, 1], [0.7, 1], [0.7, 2], [0.55, 2]];
+const KADEME = [[1, 0], [0.85, 0], [0.85, 1], [0.7, 1], [0.7, 2], [0.6, 3], [0.5, 3]];
 const KALITE_UST = Math.max(0.4, Math.min(1, Number(params.get('kalite')) || 1));
 let kademe = 0, CIZ_K = KALITE_UST, PERF = 0;
 function kademeUygula() { CIZ_K = Math.min(KALITE_UST, KADEME[kademe][0]); PERF = KADEME[kademe][1]; tuvalBoyutla(); }
@@ -1092,10 +1112,13 @@ function hizOlc(simdi) {
   if (simdi - _hizBas < 1500 || _hizSay < 20) return;
   const ort = _hizToplam / _hizSay, ekran = _hizMin; sonFps = 1000 / ort; _hizBas = simdi; _hizToplam = 0; _hizSay = 0; _hizMin = 1e9;
   // yavaşlık = kare atlama: ortalama, ekranın kendi yenileme aralığından (en kısa kare) belirgin uzunsa (30/50 Hz ekranı yavaş sanmaz)
+  sonJs = _jsSay ? _jsToplam / _jsSay : 0; _jsToplam = 0; _jsSay = 0;
   fpsGoster();
   // üst üste 2 yavaş ölçümde bir kademe hafifle, 4 hızlı ölçümde bir kademe geri dön
   _hizYavas = ort > ekran * 1.12 + 1 ? _hizYavas + 1 : 0; _hizHizli = ort < ekran * 1.04 + 0.4 ? _hizHizli + 1 : 0;
   // tuval boyu her değiştiğinde kısa bir takılma olur: en az 10 sn arayla değişir, geri yükselmek için 40 sn boyunca akıcı olmalı
+  const cokYavas = ort > ekran * 1.6;   // ekranın kare hızının çok altında (örn. 60 Hz'de 37 FPS'ten az): hemen hafifle
+  if (cokYavas && kademe < KADEME.length - 1 && simdi - _kademeZaman > 2500) { kademe = Math.min(KADEME.length - 1, kademe + (ort > ekran * 2.4 ? 2 : 1)); _hizYavas = 0; _kademeZaman = simdi; kademeUygula(); return; }
   if (simdi - _kademeZaman < 10000) return;
   if (_hizYavas >= 2 && kademe < KADEME.length - 1) { kademe++; _hizYavas = 0; _kademeZaman = simdi; kademeUygula(); console.log('akıcılık: kademe', kademe, '· ort kare', ort.toFixed(1), 'ms'); }
   else if (_hizHizli >= 26 && kademe > 0) { kademe--; _hizHizli = 0; _kademeZaman = simdi; kademeUygula(); }
@@ -1103,7 +1126,7 @@ function hizOlc(simdi) {
 // F tuşu: köşede kare hızı (FPS) ve akıcılık kademesi
 const fpsKutu = Object.assign(document.createElement('div'), { style: 'position:fixed;left:6px;top:6px;padding:3px 8px;background:rgba(0,0,0,.6);color:#9f9;font:12px monospace;border-radius:6px;display:none;z-index:9' });
 document.body.appendChild(fpsKutu);
-function fpsGoster() { if (fpsKutu.style.display !== 'none') fpsKutu.textContent = `${sonFps.toFixed(0)} FPS · kademe ${kademe} · ölçek ${CIZ_K} · ${YAZILIM_CIZIM ? 'EKRAN KARTI KULLANILMIYOR' : 'ekran kartı: ' + EKRAN_KARTI.replace(/^ANGLE \(|\)$/g, '').slice(0, 60)}`; }
+function fpsGoster() { if (fpsKutu.style.display !== 'none') fpsKutu.textContent = `${sonFps.toFixed(0)} FPS · işlemci ${sonJs.toFixed(1)} ms · kademe ${kademe} · ölçek ${CIZ_K} · ${YAZILIM_CIZIM ? 'EKRAN KARTI KULLANILMIYOR' : 'ekran kartı: ' + EKRAN_KARTI.replace(/^ANGLE \(|\)$/g, '').slice(0, 60)}`; }
 addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') { fpsKutu.style.display = fpsKutu.style.display === 'none' ? 'block' : 'none'; fpsGoster(); } });
 
 
