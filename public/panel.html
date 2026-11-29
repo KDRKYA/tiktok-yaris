@@ -605,8 +605,10 @@ function muzikGoster(m) {
   muzikSon = Date.now(); sonMuzikBilgi = m; istekGoster(istekSon);
   const kac = Object.values(m.ulkeler || {}).reduce((t, l) => t + l.length, 0);
   const acik = (m.oyunlar || []).filter(o => !o.sessiz);
-  const uyari = acik.length > 1
-    ? '<div style="color:#ff8a8a;font-weight:700;margin-bottom:6px">⚠️ Oyun sayfası şu an ' + acik.length + ' yerde açık ve hepsi müzik çalıyor: şarkılar üst üste biniyor, karışık duyuluyor. OBS dışındaki oyun pencerelerini/sekmelerini kapat (önizleme için paneldeki sessiz linki kullan).</div>' : '';
+  const sarkiYok = kac === 0
+    ? `<div style="color:#ff8a8a;font-weight:700;margin-bottom:6px">⚠️ Bu bilgisayarda hiç şarkı yok, o yüzden müzik çalmıyor. Şarkılar telifli olduğu için GitHub'dan gelmez: TikTok-Yaris-Sarkilar.zip içindeki <b>muzik</b> klasörünü oyun klasöründeki <b>public</b> klasörünün içine çıkar, sonra oyunu yenile.</div>` : '';
+  const uyari = sarkiYok + (acik.length > 1
+    ? '<div style="color:#ff8a8a;font-weight:700;margin-bottom:6px">⚠️ Oyun sayfası şu an ' + acik.length + ' yerde açık ve hepsi müzik çalıyor: şarkılar üst üste biniyor, karışık duyuluyor. OBS dışındaki oyun pencerelerini/sekmelerini kapat (önizleme için paneldeki sessiz linki kullan).</div>' : '');
   const liderAd = (m.lider || []).map(id => ULKE_AD[id] || id).join(' = ');
   const uyumsuz = m.calan && m.lider && m.lider.length && !m.lider.includes(m.calan.id);
   npGoster(m.calan);
