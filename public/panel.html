@@ -183,6 +183,11 @@
 </style>
 </head>
 <body>
+<div id="uzakBar" style="display:flex;align-items:center;gap:16px;padding:14px 18px;background:#1b1f2e;border-bottom:2px solid #2c3350">
+  <button id="uzakBtn" style="font-size:22px;font-weight:900;padding:14px 26px;border-radius:14px;border:0;cursor:pointer;color:#fff;background:#3a4160;letter-spacing:.03em">🌙 UZAKTAYIM MODU</button>
+  <span id="uzakDurum" style="font-size:22px;font-weight:900;color:#8a91a8">KAPALI</span>
+  <span id="uzakYazi" style="font-size:14px;opacity:.8"></span>
+</div>
 <header>
   <h1>🐺 Yarış Paneli</h1>
   <div class="satir">
@@ -510,6 +515,20 @@ for (const [id, alan] of [['#yerUstAyar', 'ust'], ['#yerVideoAyar', 'videoX'], [
 document.querySelectorAll('[data-yer]').forEach(b => b.addEventListener('click', () => {
   const alan = b.dataset.yer; yerGonder(alan, yerDeger[alan] + Number(b.dataset.adim));
 }));
+// ---- Uzaktayım modu ----
+let uzakAcik = false;
+function uzakGoster(m) {
+  uzakAcik = !!m.uzakta;
+  const b = $('#uzakBtn'), d = $('#uzakDurum');
+  b.style.background = uzakAcik ? 'linear-gradient(90deg,#16a34a,#22c55e)' : '#3a4160';
+  d.textContent = uzakAcik ? 'AÇIK' : 'KAPALI'; d.style.color = uzakAcik ? '#4ade80' : '#8a91a8';
+  const p = m.uzakPlan, ad = id => (ULKE_AD[id] || id);
+  $('#uzakYazi').innerHTML = !uzakAcik ? `Açınca 2 dakikada bir rastgele 2 takıma 1'er puan gider (normal 4 dk dönemler durur).`
+    : !p ? `TikTok'a bağlanınca başlar`
+    : `Bu 2 dk: <b>${p.seritler.map(ad).join(' ve ')}</b> +1 · ${p.kalan ? p.kalan + ' puan bekliyor' : 'verildi'} · dönem sonu ${new Date(p.bitis).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`;
+}
+$('#uzakBtn').addEventListener('click', () => gonder({ tip: 'uzakta', acik: !uzakAcik }));
+
 // ---- Otomatik puan ----
 function otoGoster(o) {
   if (!o) return;
@@ -829,7 +848,7 @@ function soket() {
     if (m.tip === 'durum') {
       bayrakSatirlariKur(m.seritler);
       if (m.surum) { if (window.yukluSurum && window.yukluSurum !== m.surum) return location.reload(); window.yukluSurum = m.surum; }   // güncellendi: paneli yenile
-      durum = m; ciz(); otoGoster(m.oto);
+      durum = m; ciz(); otoGoster(m.oto); uzakGoster(m);
     }
     else if (m.tip === 'log') $('#log').insertAdjacentHTML('afterbegin', logSatir(m.kayit));
   };

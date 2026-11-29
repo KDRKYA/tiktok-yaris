@@ -81,7 +81,7 @@ function yerAyar() { return { ...YER_VARSAYILAN, ...(durum.yer || {}) }; }
 const VIDEO_VARSAYILAN = { bas: Number.isFinite(YEREL.videoBas) ? YEREL.videoBas : 15, son: 0 };
 function videoAyar() { return { ...VIDEO_VARSAYILAN, ...(durum.video || {}) }; }
 function durumOzet() {
-  return { tip: 'durum', seritler: durum.seritler, kullanici: durum.kullanici, baglanti: baglantiDurum, sonHediyeler, ses: sesAyar(), yer: yerAyar(), video: videoAyar(), surum: SAYFA_SURUM, oto: { acik: otoAyar().acik, plan: otoPlan && { serit: otoPlan.serit, miktar: otoPlan.miktar, parcalar: otoPlan.parcalar.map(p => p.miktar), kalan: otoPlan.parcalar.filter(p => !p.atildi).length, bitis: (otoPlan.donem + 1) * OTO_DONEM } } };
+  return { tip: 'durum', seritler: durum.seritler, kullanici: durum.kullanici, baglanti: baglantiDurum, sonHediyeler, ses: sesAyar(), yer: yerAyar(), video: videoAyar(), surum: SAYFA_SURUM, uzakta: !!durum.uzakta, uzakPlan: durum.uzakta && uzakPlan ? { seritler: uzakPlan.parcalar.map(p => p.serit), kalan: uzakPlan.parcalar.filter(p => !p.atildi).length, bitis: (uzakPlan.donem + 1) * UZAK_DONEM } : null, oto: { acik: otoAyar().acik, plan: otoPlan && { serit: otoPlan.serit, miktar: otoPlan.miktar, parcalar: otoPlan.parcalar.map(p => p.miktar), kalan: otoPlan.parcalar.filter(p => !p.atildi).length, bitis: (otoPlan.donem + 1) * OTO_DONEM } } };
 }
 
 // ---------- Spiker anonsu: "Türkiye öne geçti!", arada bir "Şu an Kürdistan önde!" ----------
@@ -144,7 +144,9 @@ function otoPlanla(donem) {
   return { donem, serit, miktar, parcalar: parcalar.map((m, i) => ({ zaman: zamanlar[i], miktar: m, atildi: zamanlar[i] < Date.now() })) };
 }
 setInterval(() => {
-  if (!otoAyar().acik || baglantiDurum.durum !== 'bagli') return;
+  if (baglantiDurum.durum !== 'bagli') return;
+  if (durum.uzakta) return uzakAdim();   // uzaktayım modu açıkken normal dönemler durur
+  if (!otoAyar().acik) return;
   const simdi = Date.now(), donem = Math.floor(simdi / OTO_DONEM);
   if (!otoPlan || otoPlan.donem !== donem) {
     otoPlan = otoPlanla(donem);
@@ -153,6 +155,21 @@ setInterval(() => {
   if (!otoPlan) return;
   for (const p of otoPlan.parcalar) if (!p.atildi && simdi >= p.zaman) { p.atildi = true; puanEkle(otoPlan.serit, p.miktar, 'oto'); }
 }, 1000);
+
+// ---------- Uzaktayım modu: 2 dakikada bir, rastgele 2 farklı takıma 1'er puan (dönemin içinde, rastgele anlarda) ----------
+const UZAK_DONEM = 120000;
+let uzakPlan = null;   // { donem, parcalar: [{ zaman, serit, atildi }] }
+function uzakAdim() {
+  const simdi = Date.now(), donem = Math.floor(simdi / UZAK_DONEM);
+  if (!uzakPlan || uzakPlan.donem !== donem) {
+    const ids = durum.seritler.map(x => x.id).sort(() => Math.random() - 0.5).slice(0, 2);
+    const bas = donem * UZAK_DONEM, pay = 10000;
+    uzakPlan = { donem, parcalar: ids.map(serit => { const zaman = bas + pay + Math.random() * (UZAK_DONEM - 2 * pay); return { zaman, serit, atildi: zaman < simdi }; }).sort((a, b) => a.zaman - b.zaman) };
+    logYaz({ olay: 'oto', mesaj: 'Uzaktayım: ' + ids.join(' ve ') + ' +1' });
+    yayinla(durumOzet(), 'panel');
+  }
+  for (const p of uzakPlan.parcalar) if (!p.atildi && simdi >= p.zaman) { p.atildi = true; puanEkle(p.serit, 1, 'oto'); }
+}
 
 // ---------- TikTok ----------
 let baglanti = null;
@@ -322,6 +339,12 @@ function komut(m) {
     }
     case 'istekSil': istekKaldir(Number(m.no)); break;
     case 'arti': puanEkle(m.serit, Math.trunc(Number(m.miktar) || 1), 'panel', { id: 'panel', ad: 'Panel', foto: '' }); break;
+    case 'uzakta': {   // uzaktayım modu aç/kapa
+      durum.uzakta = !!m.acik; kaydet(); uzakPlan = null;
+      logYaz({ olay: 'oto', mesaj: 'Uzaktayım modu ' + (durum.uzakta ? 'AÇILDI' : 'kapatıldı') });
+      yayinla(durumOzet(), 'panel');
+      break;
+    }
     case 'oto': {   // otomatik puan aç/kapa
       durum.oto = { ...otoAyar(), acik: !!m.acik }; kaydet();
       yayinla(durumOzet(), 'panel');
