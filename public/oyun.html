@@ -43,7 +43,7 @@ const W = 1080, H = 1920;
 //          'foto'  = gerçek tüplü TV fotoğrafı     (public/tv/eski-tv.png)
 //          'cizim' = eski çizilmiş TV              (geri dönmek için buraya o adı yaz)
 //          'butonbende' = bej duvar önündeki siyah TV fotoğrafı (public/tv/butonbende-tv.jpg, araclar/butonbende_tv_hazirla.py)
-const TV_STIL = 'butonbende';
+const TV_STIL = 'oda';
 const SAHNELER = {   // tam genişlik oda fotoğrafları: araclar/oda_tv_hazirla.py, araclar/genis_tv_hazirla.py
   oda:   { dosya: 'tv/oda-tv.jpg',   w: 1080, h: 896, ekran: { x: 50, y: 185, w: 980, h: 551, r: 3 },
            lamba: { x1: 673, y1: 134, x2: 700, y2: 183 },   // TV'nin arkasındaki lambader ışık çubuğu
@@ -159,6 +159,8 @@ function ekranYolu(c) {
   if (!d) return yuvarlak(c, EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h, EKRAN.r);
   c.beginPath(); c.moveTo(d[0][0], d[0][1]); for (let i = 1; i < d.length; i++) c.lineTo(d[i][0], d[i][1]); c.closePath();
 }
+// ARKA_TEMA: 'sis' = sisli alacakaranlık bozkırı (orta ton, göz yormaz, hayvanlar fona karışır) · 'gece' = eski koyu gece dağları
+const ARKA_TEMA = 'sis';
 const ARKA_FOTO = '';   // ekranın arka plan fotoğrafı ('tv/arka-dag.jpg' = Dolomitler fotoğrafı). '' = çizim dağlar
 const arkaDag = new Image(); if (ARKA_FOTO) arkaDag.src = ARKA_FOTO;
 const ustYazi = SAHNE && SAHNE.ustYazi ? Object.assign(new Image(), { src: SAHNE.ustYazi.dosya }) : null;
@@ -312,11 +314,14 @@ function arkaCiz() {
   if (arkaDag.complete && arkaDag.naturalWidth) {
     c.drawImage(arkaDag, EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
   } else {
-  g.addColorStop(0, '#05070d'); g.addColorStop(.45, '#0b0f18'); g.addColorStop(1, '#05070c');
+  const SIS = ARKA_TEMA === 'sis';
+  if (SIS) { g.addColorStop(0, '#3f4650'); g.addColorStop(.45, '#5c6266'); g.addColorStop(.62, '#6a6c69'); g.addColorStop(1, '#41453f'); }
+  else { g.addColorStop(0, '#05070d'); g.addColorStop(.45, '#0b0f18'); g.addColorStop(1, '#05070c'); }
   c.fillStyle = g; c.fillRect(EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
   // ufukta hafif sis ışığı (dağların arkası)
   g = c.createRadialGradient(EKRAN.x + EKRAN.w * .55, EKRAN.y + EKRAN.h * .45, 10, EKRAN.x + EKRAN.w * .55, EKRAN.y + EKRAN.h * .45, EKRAN.w * .6);
-  g.addColorStop(0, 'rgba(70,85,110,.22)'); g.addColorStop(1, 'rgba(70,85,110,0)');
+  if (SIS) { g.addColorStop(0, 'rgba(196,178,150,.22)'); g.addColorStop(1, 'rgba(196,178,150,0)'); }
+  else { g.addColorStop(0, 'rgba(70,85,110,.22)'); g.addColorStop(1, 'rgba(70,85,110,0)'); }
   c.fillStyle = g; c.fillRect(EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
   // sivri, pürüzlü sıradağ (sabit tohumlu rastgele: her açılışta aynı dağ)
   let tohum = 7; const rnd = () => (tohum = (tohum * 16807) % 2147483647) / 2147483647;
@@ -339,12 +344,35 @@ function arkaCiz() {
     c.fillStyle = gr; c.fill();
     if (kenar) { c.strokeStyle = kenar; c.lineWidth = 1.5; c.stroke(); }   // ay ışığı vuran sırt çizgisi
   };
+  if (SIS) {
+    // üç kat yumuşak tepe: uzaktakiler sise karışır, yakındakiler biraz koyu; aralarda sis bantları
+    const sisBant = (y, kal, a) => {
+      const gs = c.createLinearGradient(0, EKRAN.y + EKRAN.h * (y - kal), 0, EKRAN.y + EKRAN.h * (y + kal));
+      gs.addColorStop(0, 'rgba(150,150,142,0)'); gs.addColorStop(.5, `rgba(150,150,142,${a})`); gs.addColorStop(1, 'rgba(150,150,142,0)');
+      c.fillStyle = gs; c.fillRect(EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
+    };
+    dag(sirt(90, .56, [[.1, .12, .3], [.38, .18, .3], [.7, .14, .28], [.95, .16, .25]], .015), '#62666a', '#5a5e60');
+    sisBant(.55, .1, .35);
+    dag(sirt(110, .7, [[.2, .14, .26], [.5, .1, .22], [.78, .16, .26]], .02), '#53585a', '#4a4f4e');
+    sisBant(.7, .08, .3);
+    dag(sirt(130, .86, [[.06, .08, .2], [.3, .1, .22], [.6, .07, .18], [.9, .1, .22]], .02), '#454a46', '#3a3e3a');
+    // hafif gren: düz renk alanlar göz yormasın, hayvan kenarları fona karışsın
+    let t2 = 11; const rn = () => (t2 = (t2 * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 2600; i++) {
+      c.fillStyle = rn() < .5 ? 'rgba(255,255,255,.035)' : 'rgba(0,0,0,.05)';
+      c.fillRect(EKRAN.x + rn() * EKRAN.w, EKRAN.y + rn() * EKRAN.h, 2 + rn() * 3, 2 + rn() * 3);
+    }
+    g = c.createLinearGradient(0, EKRAN.y + EKRAN.h * .75, 0, EKRAN.y + EKRAN.h);
+    g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.22)');
+    c.fillStyle = g; c.fillRect(EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
+  } else {
   dag(sirt(140, .68, [[.16, .2, .22], [.42, .3, .22], [.64, .22, .17], [.87, .27, .2]], .04), '#252b38', '#0c0f16', 'rgba(150,165,190,.12)');
   dag(sirt(110, .84, [[.08, .1, .18], [.33, .13, .2], [.56, .08, .15], [.8, .12, .2], [1, .08, .12]], .03), '#151a24', '#090b11', 'rgba(120,135,160,.08)');
   // alt kısım daha karanlık (yer)
   g = c.createLinearGradient(0, EKRAN.y + EKRAN.h * .7, 0, EKRAN.y + EKRAN.h);
   g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.55)');
   c.fillStyle = g; c.fillRect(EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
+  }
   }
   c.restore();
   // ekran içine kontrast (bir kez)
