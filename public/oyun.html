@@ -6,6 +6,8 @@
 <style>
   html,body{margin:0;height:100%;background:transparent;overflow:hidden}
   body.arka{background:#111}
+  /* ?sadece : sadece yarış ekranı (TV, oda, alt video yok) — uygulama penceresi bunu açar */
+  body.sadece #c{display:none} #cs{display:none} body.sadece #cs{display:block}
   canvas{display:block;width:100%;height:100%;object-fit:contain}
   /* ?yakin : TV + sehpa kısmı (oyun içi y 190-990, 800 px) ekran yüksekliğine sığacak kadar büyütülüp ortalanır; alt video alanı gizlenir */
   body.yakin canvas{position:absolute;left:50%;transform:translateX(-50%);top:calc(-100vh * 78 / 800);width:calc(100vh * 1080 / 800);height:calc(100vh * 1920 / 800);object-fit:fill}
@@ -13,6 +15,7 @@
 </head>
 <body>
 <canvas id="c" width="1080" height="1920"></canvas>
+<canvas id="cs"></canvas>
 <script src="ses.js"></script>
 <script src="degisim.js"></script>
 <script>
@@ -131,6 +134,9 @@ const YUMUSAT = 20;                           // puan farkı -> boşluk yumuşat
 const params = new URLSearchParams(location.search);
 if (params.has('arka')) document.body.classList.add('arka');
 if (params.has('yakin')) document.body.classList.add('yakin');
+// ?sadece: sahne yine tam çizilir ama ekranda sadece TV'nin içi (yarış) görünür; panelin yerleşim ayarları buna dokunmaz
+const SADECE = params.has('sadece');
+if (SADECE) document.body.classList.add('sadece');
 
 const cv = document.getElementById('c'), cx = cv.getContext('2d');
 cx.imageSmoothingQuality = 'high';
@@ -873,11 +879,11 @@ function kare(simdi) {
   const NA = nabizAyar(D);
   if (D) degisimBildir(simdi, D);
   cx.clearRect(0, 0, W, H);
-  altVideoCiz();
+  if (!SADECE) altVideoCiz();
   // üst sahne ölçeklenir: yukarıya yaslı, yatayda ortalı. Küçülünce yanlar koyu zeminle dolar
   if (YER.ust < 1 || YER.oyunX || YER.oyunY > 0 || YER.oyunSol || YER.oyunSag) { cx.fillStyle = '#07070c'; cx.fillRect(0, 0, W, Math.max(0, ustYukseklik())); }
-  cx.save(); cx.translate(W * (1 - YER.ust) / 2 + YER.oyunX * W * OYUN_KAYMA, -DUVAR_ALT * YER.oyunUst * YER.ust + oyunKaymaY()); cx.scale(YER.ust, YER.ust);
-  if (YER.oyunSol || YER.oyunSag || YER.oyunUst || YER.oyunAlt) {   // oyunun kenarlarını kes (üst kesilince sahne yukarı kayar)
+  cx.save(); if (!SADECE) { cx.translate(W * (1 - YER.ust) / 2 + YER.oyunX * W * OYUN_KAYMA, -DUVAR_ALT * YER.oyunUst * YER.ust + oyunKaymaY()); cx.scale(YER.ust, YER.ust); }
+  if (!SADECE && YER.oyunSol || YER.oyunSag || YER.oyunUst || YER.oyunAlt) {   // oyunun kenarlarını kes (üst kesilince sahne yukarı kayar)
     cx.beginPath(); cx.rect(W * YER.oyunSol, DUVAR_ALT * YER.oyunUst, W * Math.max(.1, 1 - YER.oyunSol - YER.oyunSag), DUVAR_ALT * Math.max(.1, 1 - YER.oyunUst - YER.oyunAlt)); cx.clip();
   }
   cx.drawImage(arka, 0, 0);
@@ -1025,10 +1031,18 @@ function kare(simdi) {
     cx.restore();
   }
   cx.restore();
-  cx.drawImage(cam, 0, 0);
-  if (ustYazi && ustYazi.complete && ustYazi.naturalWidth) { const Y = SAHNE.ustYazi; cx.drawImage(ustYazi, Y.x, Y.y, Y.w, Y.h); }   // yazı oyunun üstünde
+  if (!SADECE) cx.drawImage(cam, 0, 0);   // tüp camı / kenar gölgesi sadece TV görünümünde
+  if (!SADECE && ustYazi && ustYazi.complete && ustYazi.naturalWidth) { const Y = SAHNE.ustYazi; cx.drawImage(ustYazi, Y.x, Y.y, Y.w, Y.h); }   // yazı oyunun üstünde
   cx.restore();
+  if (SADECE) sadeceCiz();
   requestAnimationFrame(kare);
+}
+// sadece yarış ekranını görünen tuvale kopyala
+const cs = document.getElementById('cs'), csx = cs.getContext('2d');
+function sadeceCiz() {
+  const w = Math.round(EKRAN.w), h = Math.round(EKRAN.h);
+  if (cs.width !== w || cs.height !== h) { cs.width = w; cs.height = h; }
+  csx.drawImage(cv, EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h, 0, 0, w, h);
 }
 
 // ---------- Sunucu bağlantısı ----------
