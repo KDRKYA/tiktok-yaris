@@ -234,8 +234,19 @@ function hayvanKopya(g, hedef = null) {   // kontrastlı, parlaklığı ayarlı 
   const satir = Math.round(g.img.naturalHeight / m.h);
   const c = hedef || document.createElement('canvas'); c.width = fw * sut; c.height = fh * satir;
   const k = c.getContext('2d'); k.clearRect(0, 0, c.width, c.height); k.imageSmoothingQuality = 'high';
-  k.filter = EKRAN_FILTRE + (YER.hayvanParlak !== 1 ? ` brightness(${YER.hayvanParlak})` : '');
-  k.drawImage(g.img, 0, 0, m.w * sut, m.h * satir, 0, 0, c.width, c.height);
+  const parlak = YER.hayvanParlak !== 1 ? ` brightness(${YER.hayvanParlak})` : '';
+  const bayrak = Math.max(0, Math.min(1, YER.bayrakSaydam ?? 1));
+  // Bayrak ayrı katman: altta bayraksız (gri tonlu, gölgeleri duran) hayvan gövdesi, üstünde bayraklı hâli 'bayrakSaydam' kadar
+  if (bayrak < 1) {
+    k.filter = EKRAN_FILTRE + ' grayscale(1) brightness(0.62)' + parlak;
+    k.drawImage(g.img, 0, 0, m.w * sut, m.h * satir, 0, 0, c.width, c.height);
+  }
+  if (bayrak > 0) {
+    k.globalAlpha = bayrak; k.filter = EKRAN_FILTRE + parlak;
+    k.drawImage(g.img, 0, 0, m.w * sut, m.h * satir, 0, 0, c.width, c.height);
+    k.globalAlpha = 1;
+  }
+  k.filter = 'none';
   g.kw = fw; g.kh = fh; return c;
 }
 function filtreliKopya(kaynak, w, h, parlak = 1, hedef = null) {   // görselin kontrastlı (ve istenirse parlaklığı ayarlı) kopyası
@@ -552,7 +563,7 @@ if (altVideo) {
 }
 if (altVideo) { altVideo.setAttribute('playsinline', ''); altVideo.play().catch(() => {}); addEventListener('pointerdown', () => altVideo.paused && altVideo.play().catch(() => {})); }
 // Yerleşim (panelden ayarlanır): ust = üst sahnenin ölçeği, videoX = videonun yatay kaydırması (-1 sol, 0 orta, 1 sağ)
-const YER = { odaParlak: 1, hayvanParlak: 1, cizgiParlak: 1, haleParlak: 1, ust: 1, videoX: 0, oyunX: 0, oyunY: 0, videoY: 0, videoZoom: 1, oyunSol: 0, oyunSag: 0, oyunUst: 0, oyunAlt: 0, videoKirp: 0, videoAlt: 0, videoSol: 0, videoSag: 0 };
+const YER = { bayrakSaydam: 1, hayvanSaydam: 1, hayvanBoy: 1, odaParlak: 1, hayvanParlak: 1, cizgiParlak: 1, haleParlak: 1, ust: 1, videoX: 0, oyunX: 0, oyunY: 0, videoY: 0, videoZoom: 1, oyunSol: 0, oyunSag: 0, oyunUst: 0, oyunAlt: 0, videoKirp: 0, videoAlt: 0, videoSol: 0, videoSag: 0 };
 // oyunX: üstteki oyunun yatay kaydırması (-1 sol, 1 sağ; genişliğin %25'i kadar). oyunSol/oyunSag: üstteki oyunun yanlarından kesilen pay, yeri koyu kalır. oyunUst/oyunAlt: üstünden/altından kesilir, kalan kısım yukarı toplanır, video da o kadar yukarı uzar (0-0.4)
 // videoKirp/videoAlt/videoSol/videoSag: videonun GÖRÜNEN kısmının üst/alt/sol/sağından kesilen pay (0-0.4); kalan kısım alanı doldurur
 const OYUN_KAYMA = 0.25;
@@ -913,7 +924,7 @@ function kare(simdi) {
     const tempo = D ? D.kosu * D.hayvan[kk] : 1;   // sadece salınım/kayma temposu
     g.kaymaFaz = (g.kaymaFaz || 0) + dt / 1000 * 2 * Math.PI * 0.07 * (D ? tempo : 0);
     const olc = D ? D.olcek : 1;
-    const m = g.meta, sc = (SERIT_H * HAYVAN_BOY * olc) / m.h, dw = m.w * sc, dh = m.h * sc;
+    const m = g.meta, sc = (SERIT_H * HAYVAN_BOY * (YER.hayvanBoy || 1) * olc) / m.h, dw = m.w * sc, dh = m.h * sc;
     // her kurt sabit bir faz farkıyla koşar (aynı anda aynı adımı atmasınlar); fark hiç değişmez → sıçrama yok
     // Döngü sadece kusursuz kapanan aralıkta döner (sprites.json: dongu_bas..dongu_son). Sprite'ın son kareleri
     // bozuk/tekrarlı olduğu için tümünü oynatınca her turda takılıp başa sarıyordu.
@@ -946,8 +957,10 @@ function kare(simdi) {
       }
     }
     if (g.halka) halkaCiz(burun - dw * 0.42, y, dw * 0.78, SERIT_H * 0.96, g.halka);
+    const hs = YER.hayvanSaydam ?? 1; if (hs < 1) { cx.save(); cx.globalAlpha = Math.max(0, hs); }   // hayvanın silikliği (panelden)
     if (g.kontrastli) { const sut = m.sutun || m.kare; cx.drawImage(g.kontrastli, (fr % sut) * g.kw, Math.floor(fr / sut) * g.kh, g.kw, g.kh, ox - bw / 2, y - bh / 2 + SERIT_H * 0.02, bw, bh); }
     else if (g.img.complete && g.img.naturalWidth) cx.drawImage(g.img, (fr % (m.sutun || m.kare)) * m.w, Math.floor(fr / (m.sutun || m.kare)) * m.h, m.w, m.h, ox - bw / 2, y - bh / 2 + SERIT_H * 0.02, bw, bh);
+    if (hs < 1) cx.restore();
     if (HAYVAN_YAZI) {   // referanstaki gibi: hayvanın gövdesinde kanal adı (büyük, kalın, gövdeyi kaplar)
       cx.save(); cx.font = `700 ${Math.round(bh * HAYVAN_YAZI_BOY)}px "Segoe UI", system-ui, sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle';
       const tx = ox + bw * 0.03, ty = y + SERIT_H * 0.03;
@@ -995,7 +1008,7 @@ function kare(simdi) {
       continue;
     }
     const e = p < .25 ? 0 : (p - .25) / .75, ee = e * e * (3 - 2 * e);
-    const bas = rozetSag[u.id] + 44, son = g.x - (g.meta.w * (SERIT_H * HAYVAN_BOY) / g.meta.h) * 0.25;
+    const bas = rozetSag[u.id] + 44, son = g.x - (g.meta.w * (SERIT_H * HAYVAN_BOY * (YER.hayvanBoy || 1)) / g.meta.h) * 0.25;
     const alfa = p < .1 ? p / .1 : (p > .9 ? (1 - p) / .1 : 1);
     if (AVATAR_GOSTER) avatarCiz(bas + (son - bas) * ee, sat.y, AVATAR_BOY, u.foto, alfa, seritHarf(u.id));
   }
@@ -1031,10 +1044,10 @@ function soket() {
     if (m.ses) sesAyarUygula(m.ses);   // panelden ses ayarı (durum ve 'ses' mesajlarında gelir)
     if (m.video) videoAyarUygula(m.video);   // panelden alt video başı/sonu kesme
     if (m.yer) {   // panelden yerleşim
-      const eskiOda = YER.odaParlak, eskiHayvan = YER.hayvanParlak;
+      const eskiOda = YER.odaParlak, eskiHayvan = YER.hayvanParlak, eskiBayrak = YER.bayrakSaydam;
       for (const k of Object.keys(YER)) if (Number.isFinite(m.yer[k])) YER[k] = m.yer[k];
       if (YER.odaParlak !== eskiOda) arkaCiz();   // oda parlaklığı arka plana bir kez işlenir
-      if (YER.hayvanParlak !== eskiHayvan) hayvanlariYenile();
+      if (YER.hayvanParlak !== eskiHayvan || YER.bayrakSaydam !== eskiBayrak) hayvanlariYenile();
     }
     if (m.tip === 'durum') {
       if (m.surum) { if (window.yukluSurum && window.yukluSurum !== m.surum) return location.reload(); window.yukluSurum = m.surum; }   // GitHub'dan güncellendi: yeni kodu yükle
