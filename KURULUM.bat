@@ -22,12 +22,12 @@ if %errorlevel%==0 (
 )
 echo.
 echo Masaustune kisayol olusturuluyor...
-powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\TikTok Yaris.lnk'); $s.TargetPath='%~dp0baslat.bat'; $s.WorkingDirectory='%~dp0'; $s.Save()"
+powershell -NoProfile -Command "$s=(New-Object -ComObject WScript.Shell).CreateShortcut([Environment]::GetFolderPath('Desktop')+'\TikTok Yaris.lnk'); $s.TargetPath='%~dp0TikTok Yaris.exe'; $s.WorkingDirectory='%~dp0'; $s.Save()"
 echo.
 echo [OK] Kurulum bitti. Masaustundeki "TikTok Yaris" kisayoluyla baslatabilirsin.
 echo Simdi oyun baslatiliyor...
 echo.
 set "PATH=%PATH%;%ProgramFiles%
 odejs"
-start "" "%~dp0baslat.bat"
+start "" "%~dp0TikTok Yaris.exe"
 timeout /t 3 >nul

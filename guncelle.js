@@ -12,7 +12,7 @@ const DEPO = 'KDRKYA/tiktok-yaris';
 const DAL = 'main';
 const KOK = __dirname;
 const SURUM_DOSYA = path.join(KOK, 'veri', 'surum.txt');
-const KORUNAN = new Set(['veri', 'yerel.json', 'node_modules', '.git', 'baslat.bat', 'TikTok Yaris.exe']);   // çalışan dosyaların üstüne yazılmaz   // baslat.bat çalışırken üstüne yazılırsa cmd şaşırır
+const KORUNAN = new Set(['veri', 'yerel.json', 'node_modules', '.git', 'baslat.bat']);   // baslat.bat çalışırken üstüne yazılırsa cmd şaşırır   // baslat.bat çalışırken üstüne yazılırsa cmd şaşırır
 const anaKopya = () => fs.existsSync(path.join(KOK, '.git'));
 
 function calistir(komut, args, secenek = {}) {
@@ -111,7 +111,12 @@ async function guncelle() {
       let eski = null; try { eski = fs.readFileSync(hedef); } catch {}
       if (eski && eski.equals(yeni)) continue;
       fs.mkdirSync(path.dirname(hedef), { recursive: true });
-      fs.writeFileSync(hedef, yeni);
+      try { fs.writeFileSync(hedef, yeni); }
+      catch (e) {   // çalışan .exe kilitli: eskisinin adı değiştirilir (Windows buna izin verir), yenisi yazılır
+        if (!/\.exe$/i.test(d)) throw e;
+        try { fs.rmSync(hedef + '.eski', { force: true }); } catch {}
+        fs.renameSync(hedef, hedef + '.eski'); fs.writeFileSync(hedef, yeni);
+      }
       degisen++;
       if (d === 'package.json' || d === 'package-lock.json') paketDegisti = true;
     }

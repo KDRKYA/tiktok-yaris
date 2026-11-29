@@ -7,12 +7,16 @@ TIKTOK YARIŞ - KURULUM
 2) KURULUM.bat dosyasına çift tıkla.
    - Node.js yoksa kendisi kurar (bir kere).
    - Masaüstüne "TikTok Yaris" kısayolu koyar.
-   - Oyunu başlatır.
+   - Oyunu başlatır ("TikTok Yaris.exe": oyun kendi penceresinde açılır).
 
 3) Açılan PANEL sayfasında TikTok kullanıcı adını yaz, BAĞLAN'a bas.
    Siyah pencereyi (sunucu) yayın boyunca KAPATMA.
 
-4) OBS ayarı:
+4) TikTok LIVE Studio ayarı:
+   Kaynak ekle -> "Uygulama" (Pencere) -> "TikTok Yaris - Oyun" penceresini seç.
+   TikTok Yaris uygulamasının küçük penceresini kapatırsan oyun da kapanır.
+
+   OBS ayarı (OBS kullanırsan):
    Kaynak ekle -> "Tarayıcı" ->
      URL:      http://localhost:7778/oyun.html
      Genişlik: 1080
@@ -24,6 +28,6 @@ Sonraki seferlerde sadece masaüstündeki "TikTok Yaris" kısayoluna tıkla.
 
 5) GÜNCELLEME:
    Panelin en üstündeki "Güncelleme" kutusunda "Yeni güncelleme var" yazınca
-   "Güncelle" butonuna bas. Yeni dosyalar iner, sunucu kendini yeniden başlatır,
+   "Güncelle" butonuna bas, sana verilen PIN'i gir. Yeni dosyalar iner, sunucu kendini yeniden başlatır,
    OBS'teki oyun da kendiliğinden yenilenir. Ayarların ve videon olduğu gibi kalır.
    (İnternet bağlantısı gerekir.)
