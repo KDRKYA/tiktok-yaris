@@ -5,7 +5,7 @@
  "KURULUM.bat": "39febdd9303e0305e084ce997655050c848f0c08",
  "OYUN.url": "ba27257f8ac5ada8e5e172bd8049d4520d25da80",
  "PANEL.url": "cd6af203deefce3bf31e12e27c00fb263dd18dd2",
- "TikTok Yaris.exe": "4fe0b0f6860a5e97afe58d6ae5342e0a739b63e0",
+ "TikTok Yaris.exe": "05915ed394171dcd22970591b3acc3c7e7596e63",
  "baslat.bat": "9df6399d31b1a7404972843b9226a43c19b26274",
  "guncelle.js": "d540e5b4b8e95aea9116eff11d1a452ad3a644d8",
  "kurulum.ps1": "fac6bbf0eb12c7263d6b6168546a9f305dce36c8",
@@ -41,8 +41,8 @@
  "public/muzik.js": "29e124aac5d66ac99d877b61a552f0b17ba12b5a",
  "public/muzik/NASIL.txt": "95fee1ce6e2a1014b005e2838c92c149564e9ec9",
  "public/muzik/ayar.json": "528ce9e80a538f6485539b2f4a0b647a88a180de",
- "public/oyun.html": "898affed4e7125a04d49aa666d720938ab05dc9c",
- "public/panel.html": "c4171a0cf027452cbd1c4c3f26222cfee64a1b88",
+ "public/oyun.html": "24b4ee86f5ae04db1b2e164a2b697b0eaaeabac8",
+ "public/panel.html": "91ed38ce15364ee891508c4f2517d764809fc9f3",
  "public/ses.js": "3b57aff33f5a445ababecd73e4447be23969e1fe",
  "public/ses/adaylar/aday1.wav": "9774112aaa58f153a83524d1be21bdbd6eed6708",
  "public/ses/adaylar/aday2.wav": "2c542ddaf212fb272df2edfc0bfd56ae3289358d",
@@ -85,5 +85,5 @@
  "public/tv/oda-tv-orijinal.jpg": "c13be4e495f9a0d42ccb2dd330900fd59fba339e",
  "public/tv/oda-tv.jpg": "a43997dcfcf774775adec4b6d1bc22bddf0dcfd3",
  "public/video/alt-video.mp4": "73d229e22f800059b03ce9b17585fc742b06b2dd",
- "server.js": "26c85d999f61dec785459a779e6efbf082abadd3"
+ "server.js": "10abd216301aa859a2a8dca3cd5bd869ef609042"
 }
