@@ -28,7 +28,11 @@ Yaz '[OK] Node.js hazir' 'Green'
 # 2) Oyunu indir
 Yaz 'Oyun indiriliyor...' 'Yellow'
 try {
-  $sha = (Invoke-RestMethod "https://api.github.com/repos/$DEPO/commits/main" -Headers @{ Accept = 'application/vnd.github.sha'; 'User-Agent' = 'tiktok-yaris' }).ToString().Trim()
+  # en son surum: git adresinden (GitHub API saatlik sinirina takilmaz)
+  $refs = (Invoke-WebRequest "https://github.com/$DEPO.git/info/refs?service=git-upload-pack" -UseBasicParsing -Headers @{ 'User-Agent' = 'git/2.40 tiktok-yaris' }).Content
+  if ($refs -is [byte[]]) { $refs = [Text.Encoding]::ASCII.GetString($refs) }
+  $sha = ([regex]::Match($refs, '([0-9a-f]{40}) refs/heads/main')).Groups[1].Value
+  if (-not $sha) { throw 'surum bulunamadi' }
   $zip = Join-Path $env:TEMP 'tiktok-yaris-kur.zip'
   Invoke-WebRequest "https://codeload.github.com/$DEPO/zip/$sha" -OutFile $zip -UseBasicParsing -Headers @{ 'User-Agent' = 'tiktok-yaris' }
 } catch { Bitir ('Indirilemedi: ' + $_.Exception.Message + '  (internet baglantisini kontrol et)') }

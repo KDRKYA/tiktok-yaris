@@ -23,9 +23,15 @@ function calistir(komut, args, secenek = {}) {
 }
 const git = (...a) => calistir('git', a);
 
+// En son sürüm: git'in kendi adresinden okunur (GitHub API'nin saatte 60 istek sınırı yok; aynı internetteki
+// iki bilgisayar o sınırı çabuk dolduruyordu ve "GitHub cevap vermedi" çıkıyordu). Olmazsa API'ye düşer.
 async function uzakSurum() {
+  try {
+    const r = await fetch(`https://github.com/${DEPO}.git/info/refs?service=git-upload-pack`, { headers: { 'User-Agent': 'git/2.40 tiktok-yaris' } });
+    if (r.ok) { const m = (await r.text()).match(new RegExp('([0-9a-f]{40}) refs/heads/' + DAL)); if (m) return m[1]; }
+  } catch {}
   const r = await fetch(`https://api.github.com/repos/${DEPO}/commits/${DAL}`, { headers: { Accept: 'application/vnd.github.sha', 'User-Agent': 'tiktok-yaris' } });
-  if (!r.ok) throw new Error('GitHub cevap vermedi (' + r.status + ')');
+  if (!r.ok) throw new Error('GitHub cevap vermedi (' + r.status + ')' + (r.status === 403 ? ' – saatlik sınır doldu, biraz sonra tekrar dene' : ''));
   return (await r.text()).trim();
 }
 function kayitliSurum() { try { return fs.readFileSync(SURUM_DOSYA, 'utf8').trim() || null; } catch { return null; } }
@@ -96,6 +102,11 @@ async function durum() {
 async function gonder() {
   if (!anaKopya()) throw new Error('Bu bilgisayar ana kopya değil');
   await git('add', '-A');
+  // dosya listesi (yol -> git özeti): kopyalar bunu okuyup sadece değişen dosyaları indirir, GitHub API'ye gerek kalmaz
+  const liste = {};
+  for (const satir of (await git('-c', 'core.quotepath=false', 'ls-files', '-s')).split(/\r?\n/)) { const m = satir.match(/^\d+ ([0-9a-f]{40}) \d\t(.+)$/); if (m && m[2] !== 'dosyalar.json') liste[m[2]] = m[1]; }
+  fs.writeFileSync(path.join(KOK, 'dosyalar.json'), JSON.stringify(liste, null, 1) + String.fromCharCode(10));
+  await git('add', 'dosyalar.json');
   const bekleyen = (await git('status', '--porcelain')).split('\n').filter(Boolean).length;
   if (bekleyen) await git('commit', '-m', 'Güncelleme ' + new Date().toLocaleString('tr-TR'));
   await git('push', 'origin', DAL);
@@ -112,11 +123,20 @@ async function guncelle() {
     const surum = await uzakSurum();
     // GitHub'daki dosya listesi (her dosyanın içerik özetiyle). Bilgisayardaki dosyanın özeti aynıysa indirilmez:
     // sadece yeni ve değişmiş dosyalar iner.
-    const r = await fetch(`https://api.github.com/repos/${DEPO}/git/trees/${surum}?recursive=1`, { headers: { 'User-Agent': 'tiktok-yaris', Accept: 'application/vnd.github+json' } });
-    if (!r.ok) throw new Error('Dosya listesi alınamadı (' + r.status + ')');
-    const agac = await r.json();
-    if (agac.truncated) throw new Error('Dosya listesi eksik geldi');
-    const liste = agac.tree.filter(x => x.type === 'blob' && !KORUNAN.has(x.path.split('/')[0]));
+    // dosya listesi: önce depodaki dosyalar.json (ham dosya, sınırsız), yoksa GitHub API
+    let tum = null;
+    try {
+      const m = await fetch(`https://raw.githubusercontent.com/${DEPO}/${surum}/dosyalar.json`, { headers: { 'User-Agent': 'tiktok-yaris' } });
+      if (m.ok) tum = Object.entries(await m.json()).map(([path, sha]) => ({ path, sha, type: 'blob' }));
+    } catch {}
+    if (!tum) {
+      const r = await fetch(`https://api.github.com/repos/${DEPO}/git/trees/${surum}?recursive=1`, { headers: { 'User-Agent': 'tiktok-yaris', Accept: 'application/vnd.github+json' } });
+      if (!r.ok) throw new Error('Dosya listesi alınamadı (' + r.status + ')' + (r.status === 403 ? ' – saatlik sınır doldu, biraz sonra tekrar dene' : ''));
+      const agac = await r.json();
+      if (agac.truncated) throw new Error('Dosya listesi eksik geldi');
+      tum = agac.tree;
+    }
+    const liste = tum.filter(x => x.type === 'blob' && !KORUNAN.has(x.path.split('/')[0]));
     const gerekli = liste.filter(x => {
       let icerik; try { icerik = fs.readFileSync(path.join(KOK, x.path)); } catch { return true; }   // yoksa yeni dosya
       return gitOzet(icerik) !== x.sha;                                                               // içerik farklıysa değişmiş
