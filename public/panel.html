@@ -232,6 +232,8 @@
           <div class="ses-satir"><span>💡 Oda ışığı</span><button class="kucuk" data-yer="odaParlak" data-adim="-0.05">−</button><input type="range" id="yer_odaParlak" min="0.3" max="1.6" step="0.01"><button class="kucuk" data-yer="odaParlak" data-adim="0.05">+</button><b id="yerYazi_odaParlak">–</b></div>
           <div style="font-weight:700;margin:4px 0 6px">🐾 Hayvanlar</div>
           <div class="ses-satir"><span>🏳️ Bayrak görünürlüğü</span><button class="kucuk" data-yer="bayrakSaydam" data-adim="-0.05">−</button><input type="range" id="yer_bayrakSaydam" min="0" max="1" step="0.01"><button class="kucuk" data-yer="bayrakSaydam" data-adim="0.05">+</button><b id="yerYazi_bayrakSaydam">–</b></div>
+          <label style="display:flex;align-items:center;gap:8px;margin:2px 0 8px;cursor:pointer"><input type="checkbox" id="bayrakTek" checked style="width:18px;height:18px"> <b>Bayrakların hepsi tek barla</b> <span style="opacity:.7;font-size:12px">(tiki kaldır: her hayvan ayrı)</span></label>
+          <div id="bayrakAyri" style="display:none;margin:0 0 8px 12px"></div>
           <div class="ses-satir"><span>👻 Hayvan görünürlüğü</span><button class="kucuk" data-yer="hayvanSaydam" data-adim="-0.05">−</button><input type="range" id="yer_hayvanSaydam" min="0.1" max="1" step="0.01"><button class="kucuk" data-yer="hayvanSaydam" data-adim="0.05">+</button><b id="yerYazi_hayvanSaydam">–</b></div>
           <div class="ses-satir"><span>📏 Hayvan boyu</span><button class="kucuk" data-yer="hayvanBoy" data-adim="-0.05">−</button><input type="range" id="yer_hayvanBoy" min="0.5" max="1.5" step="0.01"><button class="kucuk" data-yer="hayvanBoy" data-adim="0.05">+</button><b id="yerYazi_hayvanBoy">–</b></div>
           <div class="ses-satir"><span>💡 Hayvan ışığı</span><button class="kucuk" data-yer="hayvanParlak" data-adim="-0.05">−</button><input type="range" id="yer_hayvanParlak" min="0.3" max="1.6" step="0.01"><button class="kucuk" data-yer="hayvanParlak" data-adim="0.05">+</button><b id="yerYazi_hayvanParlak">–</b></div>
@@ -462,10 +464,13 @@ function yerGoster(y) {
   $('#yerCizgi').style.top = ustH + 'px';
   $('#yerVideo').style.left = (-(yerDeger.videoX + 1) / 2 * 70) + '%';   // video alanın %170'i: kaydırma payı %70
   if (!yerSurukle) { $('#yerUstAyar').value = yerDeger.ust; $('#yerVideoAyar').value = yerDeger.videoX; $('#yerOyunAyar').value = yerDeger.oyunX; for (const [k] of KESME) $('#kes_' + k).value = yerDeger[k]; }
-  if (!yerSurukle) for (const k of DIKEY) $('#yer_' + k).value = yerDeger[k];
+  if (!yerSurukle) for (const k of DIKEY) { const e = $('#yer_' + k); if (e) e.value = yerDeger[k] ?? 1; }
   for (const k of ['oyunY', 'videoY']) $('#yerYazi_' + k).textContent = yerDeger[k] === 0 ? 'orta' : (yerDeger[k] < 0 ? 'yukarı ' : 'aşağı ') + Math.round(Math.abs(yerDeger[k]) * 100) + '%';
   $('#yerYazi_videoZoom').textContent = Math.round(yerDeger.videoZoom * 100) + '%';
-  for (const k of Object.keys(PARLAK)) $('#yerYazi_' + k).textContent = Math.round(yerDeger[k] * 100) + '%';
+  for (const k of Object.keys(PARLAK)) { const e = $('#yerYazi_' + k); if (e) e.textContent = Math.round(yerDeger[k] * 100) + '%'; }
+  const tek = (yerDeger.bayrakTek ?? 1) >= 0.5;
+  $('#bayrakTek').checked = tek; $('#bayrakAyri').style.display = tek ? 'none' : '';
+  $('#yer_bayrakSaydam').closest('.ses-satir').style.opacity = tek ? '' : '.4';
   for (const [k] of KESME) $('#kesYazi_' + k).textContent = yerDeger[k] ? '%' + Math.round(yerDeger[k] * 100) : 'yok';
   // önizlemede kesilen kenarlar
   $('#yerTv').style.clipPath = `inset(0 ${yerDeger.oyunSag * 100}% 0 ${yerDeger.oyunSol * 100}%)`;
@@ -495,6 +500,29 @@ for (const [id, alan] of [['#yerUstAyar', 'ust'], ['#yerVideoAyar', 'videoX'], [
 document.querySelectorAll('[data-yer]').forEach(b => b.addEventListener('click', () => {
   const alan = b.dataset.yer; yerGonder(alan, yerDeger[alan] + Number(b.dataset.adim));
 }));
+// ---- Bayrak: tek bar ya da her hayvan ayrı ----
+let bayrakKurulu = false;
+function bayrakSatirlariKur(seritler) {
+  if (bayrakKurulu || !seritler || !seritler.length) return;
+  bayrakKurulu = true;
+  const kutu = $('#bayrakAyri');
+  for (const s of seritler) {
+    const k = 'bayrak_' + s.id;
+    PARLAK[k] = [0, 1]; DIKEY.push(k); YER_ALANLAR.push(k); if (!(k in yerDeger)) yerDeger[k] = 1;
+    kutu.insertAdjacentHTML('beforeend', `<div class="ses-satir"><span>🏳️ ${ULKE_AD[s.id] || s.ad}</span><button class="kucuk" data-yer="${k}" data-adim="-0.05">−</button><input type="range" id="yer_${k}" min="0" max="1" step="0.01"><button class="kucuk" data-yer="${k}" data-adim="0.05">+</button><b id="yerYazi_${k}">–</b></div>`);
+    const el = $('#yer_' + k);
+    el.addEventListener('input', () => { yerSurukle = true; yerGonder(k, Number(el.value)); });
+    el.addEventListener('change', () => { yerSurukle = false; yerGoster({}); });
+    kutu.querySelectorAll(`[data-yer="${k}"]`).forEach(b => b.addEventListener('click', () => yerGonder(k, yerDeger[k] + Number(b.dataset.adim))));
+  }
+  yerGoster({});
+}
+$('#bayrakTek').addEventListener('change', e => {
+  const tek = e.target.checked;
+  // ayrıya geçerken her hayvan şu anki ortak değerden başlasın
+  if (!tek) for (const k of Object.keys(yerDeger)) if (k.startsWith('bayrak_')) yerGonder(k, yerDeger.bayrakSaydam);
+  yerGonder('bayrakTek', tek ? 1 : 0);
+});
 $('#yerSifirla').addEventListener('click', () => { for (const k of YER_ALANLAR) yerGonder(k, k === 'ust' || k === 'videoZoom' || PARLAK[k] ? 1 : 0); });
 // önizlemede fareyle / parmakla sürükleme
 (function () {
@@ -758,6 +786,7 @@ function soket() {
     if (m.tip === 'istekler') { istekGoster(m.liste); return; }
     if (m.tip === 'degisimDurum') { dgGoster(m); return; }
     if (m.tip === 'durum') {
+      bayrakSatirlariKur(m.seritler);
       if (m.surum) { if (window.yukluSurum && window.yukluSurum !== m.surum) return location.reload(); window.yukluSurum = m.surum; }   // güncellendi: paneli yenile
       durum = m; ciz();
     }

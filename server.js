@@ -72,6 +72,9 @@ function sesAyar() { return { ...SES_VARSAYILAN, ...(durum.ses || {}) }; }
 // oyunSol/oyunSag/oyunUst/oyunAlt = üstteki oyunun kenarlarından kesilen pay, videoKirp/videoAlt/videoSol/videoSag = videonun üst/alt/sol/sağ kesme payı
 const YER_SINIR = { bayrakSaydam: [0, 1], hayvanSaydam: [0.1, 1], hayvanBoy: [0.5, 1.5], odaParlak: [0.3, 1.6], hayvanParlak: [0.3, 1.6], cizgiParlak: [0.1, 1.8], haleParlak: [0, 2.5], ust: [0.6, 1.5], videoX: [-1, 1], oyunX: [-1, 1], oyunY: [-1, 1], videoY: [-1, 1], videoZoom: [1, 2.5], oyunSol: [0, 0.4], oyunSag: [0, 0.4], oyunUst: [0, 0.4], oyunAlt: [0, 0.4], videoKirp: [0, 0.4], videoAlt: [0, 0.4], videoSol: [0, 0.4], videoSag: [0, 0.4] };
 const YER_VARSAYILAN = { bayrakSaydam: 1, hayvanSaydam: 1, hayvanBoy: 1, odaParlak: 1, hayvanParlak: 1, cizgiParlak: 1, haleParlak: 1, ust: 1, videoX: 0, oyunX: 0, oyunY: 0, videoY: 0, videoZoom: 1, oyunSol: 0, oyunSag: 0, oyunUst: 0, oyunAlt: 0, videoKirp: 0, videoAlt: 0, videoSol: 0, videoSag: 0 };
+// hayvan başına bayrak ayarı (bayrakTek = 0 iken kullanılır)
+YER_SINIR.bayrakTek = [0, 1]; YER_VARSAYILAN.bayrakTek = 1;
+for (const s of durum.seritler) { YER_SINIR['bayrak_' + s.id] = [0, 1]; YER_VARSAYILAN['bayrak_' + s.id] = 1; }
 function yerAyar() { return { ...YER_VARSAYILAN, ...(durum.yer || {}) }; }
 // Alt video: bas = baştan atlanan saniye, son = sondan atlanan saniye (panelden ayarlanır)
 const VIDEO_VARSAYILAN = { bas: Number.isFinite(YEREL.videoBas) ? YEREL.videoBas : 15, son: 0 };
