@@ -1,0 +1,29 @@
+TIKTOK YARIŞ - KURULUM
+======================
+
+1) Bu klasörü zipten çıkar ve kalıcı bir yere koy (örn. Masaüstü).
+   Zipin içinden çalıştırma, önce dışarı çıkar.
+
+2) KURULUM.bat dosyasına çift tıkla.
+   - Node.js yoksa kendisi kurar (bir kere).
+   - Masaüstüne "TikTok Yaris" kısayolu koyar.
+   - Oyunu başlatır.
+
+3) Açılan PANEL sayfasında TikTok kullanıcı adını yaz, BAĞLAN'a bas.
+   Siyah pencereyi (sunucu) yayın boyunca KAPATMA.
+
+4) OBS ayarı:
+   Kaynak ekle -> "Tarayıcı" ->
+     URL:      http://localhost:7778/oyun.html
+     Genişlik: 1080
+     Yükseklik: 1920
+   Tuval (Ayarlar > Video) 1080x1920 olsun.
+   Alttaki video oyunun içinde, ayrıca bir şey eklemene gerek yok.
+
+Sonraki seferlerde sadece masaüstündeki "TikTok Yaris" kısayoluna tıkla.
+
+5) GÜNCELLEME:
+   Panelin en üstündeki "Güncelleme" kutusunda "Yeni güncelleme var" yazınca
+   "Güncelle" butonuna bas. Yeni dosyalar iner, sunucu kendini yeniden başlatır,
+   OBS'teki oyun da kendiliğinden yenilenir. Ayarların ve videon olduğu gibi kalır.
+   (İnternet bağlantısı gerekir.)

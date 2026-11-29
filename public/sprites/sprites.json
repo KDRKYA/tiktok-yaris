@@ -1,0 +1,47 @@
+{
+ "afghanistan": {
+  "w": 514,
+  "h": 243,
+  "kare": 89,
+  "sutun": 10,
+  "ms": 33.333,
+  "dongu_bas": 11,
+  "dongu_son": 81
+ },
+ "suriye": {
+  "w": 507,
+  "h": 232,
+  "kare": 88,
+  "sutun": 10,
+  "ms": 33.333,
+  "dongu_bas": 6,
+  "dongu_son": 66
+ },
+ "kurdistan": {
+  "w": 491,
+  "h": 222,
+  "kare": 89,
+  "sutun": 10,
+  "ms": 33.333,
+  "dongu_bas": 1,
+  "dongu_son": 65
+ },
+ "turkiye": {
+  "w": 492,
+  "h": 241,
+  "kare": 89,
+  "sutun": 10,
+  "ms": 33.333,
+  "dongu_bas": 0,
+  "dongu_son": 68
+ },
+ "azerbaycan": {
+  "w": 494,
+  "h": 244,
+  "kare": 89,
+  "sutun": 10,
+  "ms": 33.333,
+  "dongu_bas": 0,
+  "dongu_son": 63
+ }
+}

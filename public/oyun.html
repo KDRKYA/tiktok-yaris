@@ -1,0 +1,1045 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Yarış</title>
+<style>
+  html,body{margin:0;height:100%;background:transparent;overflow:hidden}
+  body.arka{background:#111}
+  canvas{display:block;width:100%;height:100%;object-fit:contain}
+  /* ?yakin : TV + sehpa kısmı (oyun içi y 190-990, 800 px) ekran yüksekliğine sığacak kadar büyütülüp ortalanır; alt video alanı gizlenir */
+  body.yakin canvas{position:absolute;left:50%;transform:translateX(-50%);top:calc(-100vh * 78 / 800);width:calc(100vh * 1080 / 800);height:calc(100vh * 1920 / 800);object-fit:fill}
+</style>
+</head>
+<body>
+<canvas id="c" width="1080" height="1920"></canvas>
+<script src="ses.js"></script>
+<script src="degisim.js"></script>
+<script>
+// Ses telefonda her zaman açık kalsın: sayfa açılır açılmaz ses hazırlanır (dosya önceden yüklenir).
+// Ekranda ses ayarı/simgesi YOK; ses her zaman çalar. (Telefon tarayıcısı ilk dokunuşa kadar sesi kilitli tutar;
+// ekranın herhangi bir yerine bir dokunuş yeter.) Ekran kilitlenip geri gelince ses kendiliğinden yeniden açılır.
+addEventListener('DOMContentLoaded', () => sesHazirla());   // ayarlar (SES_*) aşağıdaki scriptte tanımlı
+setInterval(() => { if (ses && ses.state !== 'running') ses.resume().catch(() => {}); }, 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && ses) ses.resume().catch(() => {}); });
+// geçici teşhis: telefondaki ses durumu sunucuya bildirilir
+function teshis(olay) {
+  const cr = document.getElementById('c').getBoundingClientRect();
+  const d = { sayfa: 'oyun', olay, ctx: ses ? ses.state : 'yok', dosya: !!sesTampon, sure: ses ? +ses.currentTime.toFixed(2) : 0, ekran: innerWidth + 'x' + innerHeight + '@' + devicePixelRatio, tuval: [cr.left, cr.top, cr.width, cr.height].map(Math.round).join(',') };
+  try { fetch('/api/teshis?d=' + encodeURIComponent(JSON.stringify(d))); } catch {}
+}
+setTimeout(() => teshis('acilis'), 3000);
+addEventListener('pointerdown', () => setTimeout(() => teshis('dokunus'), 300));
+</script>
+<script src="yerel.js"></script>
+<script>
+// Dosyaya çift tıklanarak açıldıysa sunucu adresine yönlendir
+if (location.protocol === 'file:') location.replace('http://localhost:7778/oyun.html?arka');
+// ---------- Ayarlar (1080x1920 dikey sahne) ----------
+const W = 1080, H = 1920;
+// Referans videodaki gibi: üstte TikTok arayüzüne yer, ortada tüplü TV, altında ahşap sehpa
+// TV_STIL: 'oda'   = antrasit duvarlı odadaki büyük TV (public/tv/oda-tv.jpg)
+//          'genis' = ilk büyük düz TV fotoğrafı    (public/tv/genis-tv.jpg)
+//          'foto'  = gerçek tüplü TV fotoğrafı     (public/tv/eski-tv.png)
+//          'cizim' = eski çizilmiş TV              (geri dönmek için buraya o adı yaz)
+//          'butonbende' = bej duvar önündeki siyah TV fotoğrafı (public/tv/butonbende-tv.jpg, araclar/butonbende_tv_hazirla.py)
+const TV_STIL = 'butonbende';
+const SAHNELER = {   // tam genişlik oda fotoğrafları: araclar/oda_tv_hazirla.py, araclar/genis_tv_hazirla.py
+  oda:   { dosya: 'tv/oda-tv.jpg',   w: 1080, h: 896, ekran: { x: 50, y: 185, w: 980, h: 551, r: 3 },
+           lamba: { x1: 673, y1: 134, x2: 700, y2: 183 },   // TV'nin arkasındaki lambader ışık çubuğu
+           jbl: { x: 541, y: 789 },                          // JBL'in üstündeki küçük ışık
+           yansima: { x: 682, y: 758, rx: 95, ry: 30 } },    // lambanın TV altındaki süpürgelik/zemine düşen pembe yansıması (fotoğrafta)
+  genis: { dosya: 'tv/genis-tv.jpg', w: 1080, h: 748, ekran: { x: 18, y: 67, w: 1035, h: 582, r: 4 } },
+  // ekran tam dikdörtgen değil (sağ alt köşe içeri kaçık): oyun dış kutuya çizilir, gri çerçevenin 4 köşesiyle kesilir
+  butonbende: { dosya: 'tv/butonbende-tv.jpg', w: 1080, h: 955, ekran: { x: 120.6, y: 131.3, w: 855.6, h: 750.7, r: 0 },
+                dortgen: [[122.3, 131.3], [976.2, 131.3], [945.0, 880.3], [120.6, 880.3]],   // sağ alt köşe içeri çekildi: orada kasa çok ince, oyun duvara değiyordu
+                ustYazi: { dosya: 'tv/butonbende-yazi.png', x: 86.4, y: 335.5, w: 56.1, h: 12.3 } },   // oyunun ÜSTÜNDE kalan yazı
+};
+const SAHNE = SAHNELER[TV_STIL] || null;
+const FOTO = { dosya: 'tv/eski-tv.png', w: 340, h: 296, ekran: { x: 40, y: 38, w: 261, h: 196, r: 14 } }; // kesim ölçüleri (araclar/tv_foto_hazirla.py)
+const FOTO_OLCEK = 3.0;                     // fotoğraf TV büyüklüğü (büyük sayı = büyük TV)
+const DUVAR_ALT = SAHNE ? SAHNE.h : 1012;   // üst sahnenin bittiği yer; altında oyun videosu (referanstaki GTA alanı)
+const TV = SAHNE ? { x: 0, y: 0, w: W, h: SAHNE.h, r: 0 }
+  : TV_STIL === 'foto'
+  ? { x: Math.round((W - FOTO.w * FOTO_OLCEK) / 2), y: 60, w: FOTO.w * FOTO_OLCEK, h: FOTO.h * FOTO_OLCEK, r: 40 }
+  : { x: 20, y: 70, w: 1040, h: 900, bezel: 52, ust: 48, alt: 78, r: 95 };   // ust/alt: ekranın üst çerçevesi / alt çene kalınlığı
+const tvFoto = SAHNE ? Object.assign(new Image(), { src: SAHNE.dosya })
+  : TV_STIL === 'foto' ? Object.assign(new Image(), { src: FOTO.dosya }) : null;
+// Alt alan videosu: public/video/ içindeki dosya, sessiz ve döngüde. '' yaparsan alt alan şeffaf kalır (OBS'te kendi videonu koyarsın)
+// Alt video bilgisayara özel: yerel.json'daki "altVideo" (yoksa '' = alt alan şeffaf kalır, OBS'te canlı GTA konur)
+const YEREL = window.YEREL_AYAR || {};
+const VIDEO_DOSYA = typeof YEREL.altVideo === 'string' ? YEREL.altVideo : '';
+let VIDEO_BAS = Number.isFinite(YEREL.videoBas) ? YEREL.videoBas : 15, VIDEO_SON = 0;   // alttaki videonun başından / sonundan kaç saniye atlansın. Panelden "Alt video" ile ayarlanır
+const EKRAN = SAHNE ? { ...SAHNE.ekran }
+  : TV_STIL === 'foto'
+  ? { x: TV.x + FOTO.ekran.x * FOTO_OLCEK, y: TV.y + FOTO.ekran.y * FOTO_OLCEK, w: FOTO.ekran.w * FOTO_OLCEK, h: FOTO.ekran.h * FOTO_OLCEK, r: FOTO.ekran.r * FOTO_OLCEK }
+  : { x: TV.x + TV.bezel, y: TV.y + TV.ust, w: TV.w - TV.bezel * 2, h: TV.h - TV.ust - TV.alt, r: 22 };
+const SERIT_H = EKRAN.h / 5;
+const HAYVAN_BOY = 0.8;                       // hayvan büyüklüğü (şerit yüksekliğine göre)
+const HIZ = 1.7;                               // koşu animasyonu hızı (1 = GIF'in kendi hızı)
+// Koşu karesi ekran yenilemesine kilitli ilerler: 60 Hz'de her yenilemede 1, 30 Hz'de (OBS) her yenilemede 2 kare.
+// Zamanla hesaplanınca bazen 1 bazen 2 kare atlanıyor, koşu "takılıyor" gibi görünüyordu.
+const KOSU_KARE_HZ = 60;
+let kosuAdim = 0, kosuSaat = 0;
+const AVATAR_BOY = 18;                         // jeton (uçan profil resmi) yarıçapı (piksel). Büyük sayı = büyük resim (eski: 23)
+const JETON_HARF = true;                       // jetonun ve hediye ikonunun üstüne şeridin harfi yazılır (A, B, C...)
+const HARFLER = 'ABCDE';
+function seritHarf(id) { const i = seritler.findIndex(s => s.id === id); return i >= 0 ? HARFLER[i % HARFLER.length] : ''; }
+function harfYaz(x, y, boy, harf, alfa = 1) {   // ortada kalın beyaz harf, koyu kenarlı
+  if (!JETON_HARF || !harf) return;
+  cx.save(); cx.globalAlpha *= alfa; cx.font = `900 ${Math.round(boy)}px "Segoe UI", system-ui, sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+  cx.lineJoin = 'round'; cx.lineWidth = Math.max(2, boy * 0.2); cx.strokeStyle = 'rgba(0,0,0,.75)'; cx.strokeText(harf, x, y + boy * 0.04);
+  cx.fillStyle = '#fff'; cx.fillText(harf, x, y + boy * 0.04); cx.restore();
+}
+const HAYVAN_YAZI = 'butonbende';              // hayvanların gövdesine yazılan kanal adı ('' = yazı yok)
+const HAYVAN_YAZI_BOY = 0.085;                  // yazı yüksekliği (hayvan yüksekliğine göre)
+const HAYVAN_YAZI_EN = 1.15;                   // yazıyı yatayda genişletme (1 = normal)
+const HAYVAN_YAZI_BANT = 0;                    // yazının arkasındaki koyu bant (0 = yok/tam şeffaf, 1 = tam kapalı)
+const AVATAR_GOSTER = true;                   // false = hediye gönderenin profil fotoğrafı ekranda uçmaz (sayım ve ritim aynen sürer)
+const AVATAR_SURE = 220;                       // profil resminin hayvana uçma süresi (ms). Küçük sayı = daha hızlı
+const AVATAR_ARALIK = 120;                     // art arda gelen resimler arası bekleme (ms). Küçük sayı = daha sık
+const TOPLU_TABAN = 1500;                      // çok hediye gelince toplam süre = TOPLU_TABAN + adet × TOPLU_ADET (ms). 50 hediye ≈ 2,75 sn, 100 hediye ≈ 4 sn
+const TOPLU_ADET = 25;
+const TIK_EN_AZ = 38;                          // iki tık sesi arası en az (ms). Daha küçük = hızlı akışta daha sık tık
+let sonTikZamani = -1e9;
+const TOPLU_EGRI = 0.8;                        // 0 = hep aynı hız, 0.9'a yaklaştıkça başta/sonda daha yavaş, ortada daha hızlı
+const CIZGI_HIZ = 240;                         // şerit çizgilerinin sola akma hızı (piksel/saniye). 0 = durur
+const LIDER_BUYUME = 0.22;                     // lider her hit aldığında ne kadar büyür (0.22 = %22)
+const LIDER_BUYUME_MAX = 0.32;
+// Jeton değince hayvan hızlıca büyüyüp küçülür (yaylı: ~0,25 sn'de oturur; art arda gelince üst üste biner ama sıçramaz)
+const JETON_NABIZ = true;
+const NABIZ_MAX = 0.3;       // art arda jetonda en fazla büyüme (%30)
+// Büyüme miktarı, hızı ve esnemesi 4 dk dönemlerle ufak ufak değişir (degisim.js: nabizBoy, nabizHz, nabizSonum)
+function nabizAyar(D) {
+  const boy = D ? D.nabizBoy : 0.17, z = D ? D.nabizSonum : 0.55, w = 2 * Math.PI * (D ? D.nabizHz : 5);
+  // tek jetonda tepe noktası tam "boy" olsun diye itişi yayın sertliğine göre hesapla
+  const r = Math.sqrt(1 - z * z), tepe = Math.exp(-z / r * Math.atan2(r, z));
+  return { w, z, tekme: boy * w / tepe };
+}
+let SES_KAYMA = 0;                              // tık sesi kayması (ms). Panelden 'Ses senkronu' ile ayarlanır (+ = ses daha geç)
+let SES_SEVIYE = 1.4;                          // tık sesi seviyesi (0 = kapalı, 1 = %100, 2 = %200). Panelden "Yayın sesi" ile değişir
+const SES_DOSYA = 'ses/tik.wav';               // vuruş sesi: "tap-tik 4" (araclar/tik_tasarla.py ile tasarlandı). Eski: ses/tik-eski.mp3
+const SES_KIRP = 0.13;                        // vuruştan sonra kaç saniye çalsın (tap + tik ikisi de sığsın)
+const SES_EN_FAZLA = 12;                      // aynı anda en fazla kaç tık sesi (komboda ses patlamasın)
+const SES_ISLE = false;                       // false: ses dosyası olduğu gibi çalar. true: aşağıdaki kalınlaştırma + bas eklenir (eski mp3 için)
+const SES_KALINLIK = 0.8;                     // sadece SES_ISLE true iken: 1 = dosyanın kendi sesi, küçüldükçe daha kalın/tok
+// Adres çubuğundan ayarlanabilir: oyun.html?bas=0.32&son=0.68  (TikTok'un sağdaki dilek listesi kutusundan kaçmak için)
+const _q = new URLSearchParams(location.search), _oran = (k, v) => { const n = parseFloat(_q.get(k)); return n > 0 && n < 1 ? n : v; };
+const BURUN_MIN = EKRAN.x + EKRAN.w * _oran('bas', 0.40);   // başlangıç çizgisi (burun) — referanstaki gibi biraz ileride
+const BURUN_MAX = EKRAN.x + EKRAN.w * _oran('son', 0.72);   // liderin en ileri noktası
+const YUMUSAT = 20;                           // puan farkı -> boşluk yumuşatma sabiti
+const params = new URLSearchParams(location.search);
+if (params.has('arka')) document.body.classList.add('arka');
+if (params.has('yakin')) document.body.classList.add('yakin');
+
+const cv = document.getElementById('c'), cx = cv.getContext('2d');
+cx.imageSmoothingQuality = 'high';
+
+// Tık sesi kodu: ses.js (panel ile ortak)
+
+// ---------- Durum ----------
+let seritler = [];             // sunucudan
+const gorsel = {};             // id -> {img, meta, x, hedefX, sira, hedefSira, atil, halka, sonPuanlar[]}
+let spriteMeta = {};
+const ucanlar = [];            // avatar uçuşları
+const resimOnbellek = new Map();
+function resim(url) {
+  if (!url) return null;
+  if (resimOnbellek.has(url)) return resimOnbellek.get(url);
+  const im = new Image(); im.referrerPolicy = 'no-referrer'; im.src = url;
+  resimOnbellek.set(url, im); return im;
+}
+
+// ---------- Arka plan (bir kez çizilir) ----------
+const arka = document.createElement('canvas'); arka.width = W; arka.height = H;
+function yuvarlak(c, x, y, w, h, r) { c.beginPath(); c.roundRect(x, y, w, h, r); }
+// TV ekranının yolu: fotoğrafta 4 köşe verildiyse o dörtgen, yoksa yuvarlak köşeli dikdörtgen
+function ekranYolu(c) {
+  const d = SAHNE && SAHNE.dortgen;
+  if (!d) return yuvarlak(c, EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h, EKRAN.r);
+  c.beginPath(); c.moveTo(d[0][0], d[0][1]); for (let i = 1; i < d.length; i++) c.lineTo(d[i][0], d[i][1]); c.closePath();
+}
+const ARKA_FOTO = '';   // ekranın arka plan fotoğrafı ('tv/arka-dag.jpg' = Dolomitler fotoğrafı). '' = çizim dağlar
+const arkaDag = new Image(); if (ARKA_FOTO) arkaDag.src = ARKA_FOTO;
+const ustYazi = SAHNE && SAHNE.ustYazi ? Object.assign(new Image(), { src: SAHNE.ustYazi.dosya }) : null;
+// Gerçek oda: dokulu sıva duvar, sol üstten sıcak lamba ışığı, TV'nin mavi yansıması, ahşap TV sehpası
+function gercekOdaCiz(c) {
+  let tohum = 7; const rnd = () => ((tohum = (tohum * 16807) % 2147483647) / 2147483647);
+  const MASA_ARKA = TV.y + TV.h - 26, MASA_ON = DUVAR_ALT - 24;
+  // duvar zemini
+  let g = c.createLinearGradient(0, 0, 0, MASA_ARKA);
+  g.addColorStop(0, '#b89470'); g.addColorStop(.5, '#c9a47c'); g.addColorStop(1, '#a5815c');
+  c.fillStyle = g; c.fillRect(0, 0, W, MASA_ARKA + 4);
+  // sıva dokusu (ince gren + lekeler)
+  const doku = document.createElement('canvas'); doku.width = doku.height = 256;
+  const dc = doku.getContext('2d'), id = dc.createImageData(256, 256);
+  for (let i = 0; i < id.data.length; i += 4) { const v = rnd() * 255; id.data[i] = id.data[i + 1] = id.data[i + 2] = v; id.data[i + 3] = 16; }
+  dc.putImageData(id, 0, 0);
+  c.save(); c.globalCompositeOperation = 'overlay'; c.fillStyle = c.createPattern(doku, 'repeat'); c.fillRect(0, 0, W, MASA_ARKA); c.restore();
+  c.save(); c.filter = 'blur(28px)';
+  for (let i = 0; i < 26; i++) { c.fillStyle = rnd() < .5 ? 'rgba(255,240,215,.07)' : 'rgba(90,60,30,.06)'; c.beginPath(); c.arc(rnd() * W, rnd() * MASA_ARKA, 40 + rnd() * 110, 0, Math.PI * 2); c.fill(); }
+  c.restore();
+  // sol üstteki lambanın sıcak ışığı
+  c.save(); c.globalCompositeOperation = 'screen';
+  g = c.createRadialGradient(W * 0.12, -40, 20, W * 0.12, -40, 900);
+  g.addColorStop(0, 'rgba(255,205,140,.55)'); g.addColorStop(.45, 'rgba(255,180,110,.18)'); g.addColorStop(1, 'rgba(255,170,100,0)');
+  c.fillStyle = g; c.fillRect(0, 0, W, MASA_ARKA);
+  // açık TV'nin duvara vuran soğuk mavi ışığı
+  g = c.createRadialGradient(W / 2, TV.y + TV.h * 0.42, TV.w * 0.3, W / 2, TV.y + TV.h * 0.42, TV.w * 0.8);
+  g.addColorStop(0, 'rgba(90,140,255,.22)'); g.addColorStop(1, 'rgba(90,140,255,0)');
+  c.fillStyle = g; c.fillRect(0, 0, W, MASA_ARKA); c.restore();
+  // köşeler kararsın (oda derinliği)
+  g = c.createRadialGradient(W * 0.45, TV.y + TV.h * 0.4, 300, W * 0.45, TV.y + TV.h * 0.4, 900);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(30,15,5,.55)');
+  c.fillStyle = g; c.fillRect(0, 0, W, MASA_ARKA + 4);
+  // duvar-masa birleşimindeki koyuluk
+  g = c.createLinearGradient(0, MASA_ARKA - 40, 0, MASA_ARKA);
+  g.addColorStop(0, 'rgba(30,15,5,0)'); g.addColorStop(1, 'rgba(30,15,5,.45)');
+  c.fillStyle = g; c.fillRect(0, MASA_ARKA - 40, W, 40);
+  // masa üstü (perspektifli ceviz)
+  c.save(); c.beginPath(); c.moveTo(-20, MASA_ARKA); c.lineTo(W + 20, MASA_ARKA); c.lineTo(W + 60, MASA_ON); c.lineTo(-60, MASA_ON); c.closePath(); c.clip();
+  g = c.createLinearGradient(0, MASA_ARKA, 0, MASA_ON);
+  g.addColorStop(0, '#4a2e18'); g.addColorStop(1, '#6e4626');
+  c.fillStyle = g; c.fillRect(-60, MASA_ARKA, W + 120, MASA_ON - MASA_ARKA);
+  for (let i = 0; i < 60; i++) {           // ahşap damarları
+    const y = MASA_ARKA + rnd() * (MASA_ON - MASA_ARKA), x = rnd() * W;
+    c.strokeStyle = rnd() < .5 ? 'rgba(30,14,4,.35)' : 'rgba(150,100,60,.18)'; c.lineWidth = .8 + rnd() * 1.6;
+    c.beginPath(); c.moveTo(x - 200 - rnd() * 300, y); c.quadraticCurveTo(x, y + (rnd() - .5) * 6, x + 200 + rnd() * 300, y + (rnd() - .5) * 4); c.stroke();
+  }
+  // lamba ışığının masadaki parlaması
+  g = c.createRadialGradient(W * 0.2, MASA_ON, 10, W * 0.2, MASA_ON, 520);
+  g.addColorStop(0, 'rgba(255,210,160,.22)'); g.addColorStop(1, 'rgba(255,210,160,0)');
+  c.fillStyle = g; c.fillRect(-60, MASA_ARKA, W + 120, MASA_ON - MASA_ARKA);
+  c.restore();
+  // masa ön kenarı
+  c.fillStyle = 'rgba(255,215,170,.30)'; c.fillRect(0, MASA_ON, W, 2);
+  g = c.createLinearGradient(0, MASA_ON + 2, 0, DUVAR_ALT);
+  g.addColorStop(0, '#3a2312'); g.addColorStop(1, '#1e1108');
+  c.fillStyle = g; c.fillRect(0, MASA_ON + 2, W, DUVAR_ALT - MASA_ON - 2);
+}
+// TV ekranındaki görüntüye kontrast/doygunluk: referans videodaki gibi siyahlar daha derin, renkler daha canlı.
+// Her karede değil, açılışta bir kez uygulanır (ekran arka planı + hayvan görselleri): performans kaybı yok
+const EKRAN_KONTRAST = 1.22;    // 1 = değişiklik yok. Büyüdükçe koyular koyulaşır, parlaklar parlar
+const EKRAN_DOYGUNLUK = 1.15;   // 1 = değişiklik yok. Büyüdükçe renkler canlanır
+const EKRAN_PARLAKLIK = 0.97;   // 1 = değişiklik yok
+const EKRAN_FILTRE = `contrast(${EKRAN_KONTRAST}) saturate(${EKRAN_DOYGUNLUK}) brightness(${EKRAN_PARLAKLIK})`;
+// Hayvan görselleri ekranda en fazla ~150 px boyunda çiziliyor ama kaynak kareler 220-245 px.
+// Kopya %60 boyda tutulur: bellek ~3 kat azalır, her karede çizim hızlanır (yayında donmayı azaltır), görüntü farkı yok.
+const HAYVAN_KOPYA_OLCEK = 0.6;
+function hayvanKopya(g, hedef = null) {   // kontrastlı, parlaklığı ayarlı ve küçültülmüş sprite kopyası
+  const m = g.meta, sut = m.sutun || m.kare;
+  const fw = Math.round(m.w * HAYVAN_KOPYA_OLCEK), fh = Math.round(m.h * HAYVAN_KOPYA_OLCEK);   // kare boyu tam sayı: kareler birbirine taşmaz
+  const satir = Math.round(g.img.naturalHeight / m.h);
+  const c = hedef || document.createElement('canvas'); c.width = fw * sut; c.height = fh * satir;
+  const k = c.getContext('2d'); k.clearRect(0, 0, c.width, c.height); k.imageSmoothingQuality = 'high';
+  k.filter = EKRAN_FILTRE + (YER.hayvanParlak !== 1 ? ` brightness(${YER.hayvanParlak})` : '');
+  k.drawImage(g.img, 0, 0, m.w * sut, m.h * satir, 0, 0, c.width, c.height);
+  g.kw = fw; g.kh = fh; return c;
+}
+function filtreliKopya(kaynak, w, h, parlak = 1, hedef = null) {   // görselin kontrastlı (ve istenirse parlaklığı ayarlı) kopyası
+  const c = hedef || document.createElement('canvas'); c.width = w; c.height = h;
+  const k = c.getContext('2d'); k.clearRect(0, 0, w, h); k.filter = EKRAN_FILTRE + (parlak !== 1 ? ` brightness(${parlak})` : ''); k.drawImage(kaynak, 0, 0); return c;
+}
+// Hayvan parlaklığı panelden değişince hayvan görselleri yeniden hazırlanır (her karede filtre çalışmasın diye)
+let _hayvanZaman = null;
+function hayvanlariYenile() {
+  clearTimeout(_hayvanZaman);
+  _hayvanZaman = setTimeout(() => {
+    for (const g of Object.values(gorsel)) if (g.img.complete && g.img.naturalWidth) {
+      try { g.kontrastli = hayvanKopya(g, g.kontrastli); } catch {}
+    }
+  }, 250);
+}
+function arkaCiz() {
+  const c = arka.getContext('2d');
+  c.clearRect(0, 0, W, H);
+  let g;
+  if (SAHNE) {
+    // odadaki büyük TV fotoğrafı: oda zaten fotoğrafta, olduğu gibi bas
+    if (tvFoto.complete && tvFoto.naturalWidth) c.drawImage(tvFoto, 0, 0, W, SAHNE.h);
+  } else if (TV_STIL === 'foto') {
+    gercekOdaCiz(c);
+    // gerçek TV fotoğrafı: duvara düşen yumuşak gölge (ışık sol üstten) + masaya oturduğu yerde koyu temas gölgesi
+    if (tvFoto.complete && tvFoto.naturalWidth) {
+      // odanın sıcak ışığı TV'ye de vursun (fotoğraf soğuk kalmasın): ayrı tuvalde renklendir
+      const t = document.createElement('canvas'); t.width = Math.round(TV.w); t.height = Math.round(TV.h);
+      const tc = t.getContext('2d'); tc.drawImage(tvFoto, 0, 0, t.width, t.height);
+      tc.globalCompositeOperation = 'source-atop';
+      g = tc.createLinearGradient(0, 0, t.width, t.height);
+      g.addColorStop(0, 'rgba(255,200,140,.10)'); g.addColorStop(1, 'rgba(40,20,5,.14)');
+      tc.fillStyle = g; tc.fillRect(0, 0, t.width, t.height);
+      c.save(); c.shadowColor = 'rgba(25,12,4,.55)'; c.shadowBlur = 70; c.shadowOffsetX = 26; c.shadowOffsetY = 22;
+      c.drawImage(t, TV.x, TV.y, TV.w, TV.h); c.restore();
+      c.save(); c.filter = 'blur(9px)'; c.fillStyle = 'rgba(10,5,2,.75)';
+      c.fillRect(TV.x + 50, TV.y + TV.h - 10, TV.w - 100, 22); c.restore();
+      c.drawImage(t, TV.x, TV.y, TV.w, TV.h);
+    }
+  } else {
+  // duvar (sıcak bej, ortası aydınlık)
+  g = c.createRadialGradient(W / 2, TV.y + TV.h * 0.45, 80, W / 2, TV.y + TV.h * 0.45, 820);
+  g.addColorStop(0, '#d8b77c'); g.addColorStop(.55, '#b8935a'); g.addColorStop(1, '#6e5330');
+  c.fillStyle = g; c.fillRect(0, 0, W, DUVAR_ALT);
+  // gri ayak (TV'nin altında ortada, monitör ayağı gibi)
+  const AYX = W / 2, AYY = TV.y + TV.h - 20;
+  g = c.createLinearGradient(0, AYY, 0, DUVAR_ALT);
+  g.addColorStop(0, '#2a2a2c'); g.addColorStop(.4, '#5b5b5e'); g.addColorStop(1, '#3a3a3c');
+  c.fillStyle = g; c.beginPath(); c.moveTo(AYX - 190, AYY); c.lineTo(AYX + 190, AYY); c.lineTo(AYX + 330, DUVAR_ALT); c.lineTo(AYX - 330, DUVAR_ALT); c.closePath(); c.fill();
+  c.fillStyle = 'rgba(255,255,255,.10)'; c.fillRect(AYX - 300, DUVAR_ALT - 30, 600, 3);
+  // TV gölgesi (duvara yumuşak)
+  c.save(); c.shadowColor = 'rgba(40,25,10,.55)'; c.shadowBlur = 60; c.shadowOffsetY = 22;
+  c.fillStyle = '#0a0a0a'; yuvarlak(c, TV.x, TV.y, TV.w, TV.h, TV.r); c.fill(); c.restore();
+  // kasa: parlak siyah plastik, kenarlara doğru hafif açılan
+  g = c.createLinearGradient(0, TV.y, 0, TV.y + TV.h);
+  g.addColorStop(0, '#26262a'); g.addColorStop(.06, '#111113'); g.addColorStop(.9, '#0b0b0c'); g.addColorStop(1, '#19191b');
+  c.fillStyle = g; yuvarlak(c, TV.x, TV.y, TV.w, TV.h, TV.r); c.fill();
+  // dış kenar parlaması (üstte daha belirgin)
+  g = c.createLinearGradient(0, TV.y, 0, TV.y + TV.h);
+  g.addColorStop(0, 'rgba(255,255,255,.22)'); g.addColorStop(.3, 'rgba(255,255,255,.06)'); g.addColorStop(1, 'rgba(255,255,255,.12)');
+  c.strokeStyle = g; c.lineWidth = 3; yuvarlak(c, TV.x + 2, TV.y + 2, TV.w - 4, TV.h - 4, TV.r - 2); c.stroke();
+  // iç çerçeve: ekranı çevreleyen ince basamak
+  c.fillStyle = '#050506'; yuvarlak(c, EKRAN.x - 10, EKRAN.y - 10, EKRAN.w + 20, EKRAN.h + 20, EKRAN.r + 8); c.fill();
+  c.strokeStyle = 'rgba(255,255,255,.07)'; c.lineWidth = 2; yuvarlak(c, EKRAN.x - 11, EKRAN.y - 11, EKRAN.w + 22, EKRAN.h + 22, EKRAN.r + 9); c.stroke();
+  // alt çenede kanal adı (referanstaki marka yerine kendi adımız)
+  if (HAYVAN_YAZI) {
+    c.save(); c.font = '600 22px "Segoe UI", system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = 'rgba(220,220,225,.55)'; c.fillText(HAYVAN_YAZI, W / 2, EKRAN.y + EKRAN.h + (TV.y + TV.h - EKRAN.y - EKRAN.h) / 2 + 2); c.restore();
+  }
+  }
+  // ekran
+  c.save(); ekranYolu(c); c.clip();
+  g = c.createLinearGradient(0, EKRAN.y, 0, EKRAN.y + EKRAN.h);
+  // arka plan fotoğrafı (Unsplash, ücretsiz lisans: Marek Piwnicki, Dolomitler) varsa onu bas, yoksa aşağıdaki çizim dağlar
+  if (arkaDag.complete && arkaDag.naturalWidth) {
+    c.drawImage(arkaDag, EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
+  } else {
+  g.addColorStop(0, '#05070d'); g.addColorStop(.45, '#0b0f18'); g.addColorStop(1, '#05070c');
+  c.fillStyle = g; c.fillRect(EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
+  // ufukta hafif sis ışığı (dağların arkası)
+  g = c.createRadialGradient(EKRAN.x + EKRAN.w * .55, EKRAN.y + EKRAN.h * .45, 10, EKRAN.x + EKRAN.w * .55, EKRAN.y + EKRAN.h * .45, EKRAN.w * .6);
+  g.addColorStop(0, 'rgba(70,85,110,.22)'); g.addColorStop(1, 'rgba(70,85,110,0)');
+  c.fillStyle = g; c.fillRect(EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
+  // sivri, pürüzlü sıradağ (sabit tohumlu rastgele: her açılışta aynı dağ)
+  let tohum = 7; const rnd = () => (tohum = (tohum * 16807) % 2147483647) / 2147483647;
+  const sirt = (n, taban, tepeler, puruz) => {   // tepeler: [[x, yükseklik]] ana zirveler; araya pürüzlü kırıklar
+    const p = [], gur = [];
+    for (let i = 0; i <= n; i++) gur.push(rnd() - .5);
+    for (let i = 0; i <= n; i++) {   // gürültü yumuşatılır: diken diken değil, doğal kayalık sırt
+      const x = i / n; let h = 0;
+      for (const [tx, th, gen] of tepeler) { const d = Math.max(0, 1 - Math.abs(x - tx) / gen); h = Math.max(h, th * d * d * (3 - 2 * d)); }
+      const s = (gur[Math.max(0, i - 1)] + gur[i] * 2 + gur[Math.min(n, i + 1)]) / 4;
+      p.push([x, taban - h - s * puruz]);
+    }
+    return p;
+  };
+  const dag = (pts, ust, alt, kenar) => {
+    c.beginPath(); c.moveTo(EKRAN.x, EKRAN.y + EKRAN.h);
+    for (const [px, py] of pts) c.lineTo(EKRAN.x + EKRAN.w * px, EKRAN.y + EKRAN.h * py);
+    c.lineTo(EKRAN.x + EKRAN.w, EKRAN.y + EKRAN.h); c.closePath();
+    const gr = c.createLinearGradient(0, EKRAN.y + EKRAN.h * .25, 0, EKRAN.y + EKRAN.h); gr.addColorStop(0, ust); gr.addColorStop(1, alt);
+    c.fillStyle = gr; c.fill();
+    if (kenar) { c.strokeStyle = kenar; c.lineWidth = 1.5; c.stroke(); }   // ay ışığı vuran sırt çizgisi
+  };
+  dag(sirt(140, .68, [[.16, .2, .22], [.42, .3, .22], [.64, .22, .17], [.87, .27, .2]], .04), '#252b38', '#0c0f16', 'rgba(150,165,190,.12)');
+  dag(sirt(110, .84, [[.08, .1, .18], [.33, .13, .2], [.56, .08, .15], [.8, .12, .2], [1, .08, .12]], .03), '#151a24', '#090b11', 'rgba(120,135,160,.08)');
+  // alt kısım daha karanlık (yer)
+  g = c.createLinearGradient(0, EKRAN.y + EKRAN.h * .7, 0, EKRAN.y + EKRAN.h);
+  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.55)');
+  c.fillStyle = g; c.fillRect(EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
+  }
+  c.restore();
+  // ekran içine kontrast (bir kez)
+  { const x = Math.floor(EKRAN.x), y = Math.floor(EKRAN.y), w = Math.ceil(EKRAN.w), h = Math.ceil(EKRAN.h);
+    const t = document.createElement('canvas'); t.width = w; t.height = h; t.getContext('2d').drawImage(arka, x, y, w, h, 0, 0, w, h);
+    c.save(); ekranYolu(c); c.clip(); c.filter = EKRAN_FILTRE; c.clearRect(x, y, w, h); c.drawImage(t, x, y); c.restore(); }
+  // oda parlaklığı (panelden): TV ekranındaki oyun ve alttaki video hariç her yer (duvar, lamba, TV kasası, zemin)
+  const op = (typeof YER !== 'undefined' && YER.odaParlak) || 1;
+  if (op !== 1) {
+    const t = document.createElement('canvas'); t.width = W; t.height = DUVAR_ALT; t.getContext('2d').drawImage(arka, 0, 0);
+    c.save(); c.beginPath(); c.rect(0, 0, W, DUVAR_ALT);   // ekran hariç (eğik ekranda gerçek dörtgen, yoksa köşede açık renk üçgen kalıyordu)
+    const d = SAHNE && SAHNE.dortgen;
+    if (d) { c.moveTo(d[0][0], d[0][1]); for (let i = 1; i < d.length; i++) c.lineTo(d[i][0], d[i][1]); c.closePath(); }
+    else c.rect(EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
+    c.clip('evenodd');
+    c.clearRect(0, 0, W, DUVAR_ALT); c.filter = `brightness(${op})`; c.drawImage(t, 0, 0); c.restore();
+  }
+  // tüp camı katmanı (her karede içeriğin üstüne çizilir)
+  const k = cam.getContext('2d');
+  k.clearRect(0, 0, W, H);
+  k.save(); ekranYolu(k); k.clip();
+  let v = k.createRadialGradient(EKRAN.x + EKRAN.w / 2, EKRAN.y + EKRAN.h / 2, EKRAN.h * 0.35, EKRAN.x + EKRAN.w / 2, EKRAN.y + EKRAN.h / 2, EKRAN.w * 0.62);
+  v.addColorStop(0, 'rgba(0,0,0,0)'); v.addColorStop(1, 'rgba(0,0,0,.55)');
+  k.fillStyle = v; k.fillRect(EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
+  v = k.createLinearGradient(EKRAN.x, EKRAN.y, EKRAN.x + EKRAN.w * 0.55, EKRAN.y + EKRAN.h * 0.6);
+  v.addColorStop(0, 'rgba(255,255,255,.07)'); v.addColorStop(.5, 'rgba(255,255,255,.02)'); v.addColorStop(1, 'rgba(255,255,255,0)');
+  k.fillStyle = v; k.fillRect(EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
+  k.fillStyle = 'rgba(0,0,0,.06)';   // tüp çizgileri (düz TV'de yok)
+  if (TV_STIL === 'foto') for (let y = EKRAN.y; y < EKRAN.y + EKRAN.h; y += 3) k.fillRect(EKRAN.x, y, EKRAN.w, 1);
+  k.restore();
+  k.strokeStyle = 'rgba(0,0,0,.8)'; k.lineWidth = 6; ekranYolu(k); k.stroke();
+}
+const cam = document.createElement('canvas'); cam.width = W; cam.height = H;
+// Şerit çizgisi bir kez çizilir, her karede sola kaydırılarak basılır (hayvanların tersine akar)
+const CIZGI_ADIM = 98;
+const cizgiSerit = document.createElement('canvas'); cizgiSerit.width = EKRAN.w + CIZGI_ADIM * 2; cizgiSerit.height = 40;
+(() => {
+  const c = cizgiSerit.getContext('2d'), y = 20;
+  // soluk mavi şerit çizgisi (referanstaki gibi: hafif parlama, göz almayan)
+  c.shadowColor = 'rgba(110,180,225,.7)'; c.shadowBlur = 11;
+  for (let x = 0; x < cizgiSerit.width; x += CIZGI_ADIM) {
+    c.fillStyle = 'rgba(125,190,230,.68)'; yuvarlak(c, x, y - 2.5, 88, 5, 2.5); c.fill();
+    c.fillStyle = 'rgba(120,185,225,.22)'; c.fillRect(x + 88, y - 2, 10, 4);
+  }
+})();
+function cizgi(c, y, kayma) {
+  c.drawImage(cizgiSerit, EKRAN.x - kayma, y - 20);
+}
+
+// ---------- Sprite yükleme ----------
+async function spritelariYukle() {
+  spriteMeta = await (await fetch('sprites/sprites.json')).json();
+  for (const id of Object.keys(spriteMeta)) {
+    const im = new Image(); im.src = 'sprites/' + id + '.png';
+    gorsel[id] = { img: im, meta: spriteMeta[id], x: BURUN_MIN, sira: 0, hedefSira: 0, atil: 0, buyu: 0, nb: 0, nbV: 0, halka: 0, son: [] };
+    im.onload = () => { try { gorsel[id].kontrastli = hayvanKopya(gorsel[id]); } catch (e) { console.warn('hayvan kopyası', e); } };   // kontrastlı, küçültülmüş kopya (bir kez)
+  }
+}
+
+// ---------- Sıralama ve konum ----------
+function hedefleriHesapla() {
+  const sirali = [...seritler].sort((a, b) => b.puan - a.puan || (gorsel[a.id]?.hedefSira ?? 0) - (gorsel[b.id]?.hedefSira ?? 0));
+  const lider = sirali[0] ? sirali[0].puan : 0;
+  // lider ilk puanlarda yavaşça öne çıkar, sonra en önde sabit kalır (oyunun sonu yok)
+  const liderX = lider > 0 ? BURUN_MIN + (BURUN_MAX - BURUN_MIN) * (1 - Math.exp(-lider / 15)) : BURUN_MIN;
+  sirali.forEach((s, i) => {
+    const g = gorsel[s.id]; if (!g) return;
+    g.hedefSira = i;
+    // fark az -> boşluk az, fark çok -> boşluk çok
+    const oran = lider > 0 ? (s.puan + YUMUSAT) / (lider + YUMUSAT) : 1;
+    g.hedefX = BURUN_MIN + (liderX - BURUN_MIN) * oran;
+  });
+}
+
+// ---------- Hediye efekti ----------
+// Toplu hediye (+10, +50, TikTok kombosu) tek tek jeton gibi oynar: her biri ayrı avatar + ayrı tap-tik,
+// ve sayaç/konum her avatar hayvana değdikçe 1 artar. bekleyen = henüz hayvana ulaşmamış avatar sayısı.
+const AVATAR_EN_FAZLA = 100;   // tek seferde en fazla kaç avatar (fazlası direkt puana eklenir)
+const bekleyen = {};
+function hediyeGeldi(m) {
+  const g = gorsel[m.serit]; if (!g) return;
+  const adet = Math.max(0, Math.min(m.miktar, AVATAR_EN_FAZLA));
+  bekleyen[m.serit] = (bekleyen[m.serit] || 0) + adet;
+  const s = seritler.find(x => x.id === m.serit); if (s) { s.puan = Math.max(0, m.puan - bekleyen[m.serit]); s.gercek = m.puan; }   // gercek: sunucudaki asıl puan (müzik bunu izler)
+  hedefleriHesapla();
+  const simdi = performance.now();
+  // sıradaki avatarlar, bu şeritte hâlâ uçanların arkasından gelsin (üst üste binmesin)
+  const sonBas = ucanlar.filter(u => u.id === m.serit).reduce((a, u) => Math.max(a, u.bas), simdi - AVATAR_ARALIK);
+  const ilk = Math.max(simdi, sonBas + AVATAR_ARALIK);
+  // Çok hediye (50, 100...) gelince: yavaş başla, ortada hızlan, sonda tekrar yavaşla. Toplam süre kısalır.
+  // Az hediyede (6 ve altı) eskisi gibi eşit aralıkla.
+  const toplam = adet <= 6 ? adet * AVATAR_ARALIK : Math.min(adet * AVATAR_ARALIK, TOPLU_TABAN + adet * TOPLU_ADET);
+  const zaman = i => adet <= 6 ? i * AVATAR_ARALIK
+    : (u => toplam * (u + TOPLU_EGRI * Math.sin(2 * Math.PI * u) / (2 * Math.PI)))(i / adet);   // eğim: uçlarda yavaş, ortada hızlı
+  for (let i = 0; i < adet; i++) {
+    const bas = ilk + zaman(i), varis = bas + AVATAR_SURE;
+    ucanlar.push({ id: m.serit, bas, sure: AVATAR_SURE, foto: resim(m.kullanici && m.kullanici.foto), sayar: true });
+    // tık sesi tam değme anında. Çok hızlı akışta (ortada) her değmeye ayrı tık sığmaz, tıklar üst üste binip
+    // ritim bozulur: o yüzden en az TIK_EN_AZ ms arayla çalar. Böylece ses de görüntü gibi yavaş-hızlı-yavaş akar.
+    if (varis - sonTikZamani >= TIK_EN_AZ || i === adet - 1) { tik(varis - simdi); sonTikZamani = varis; }
+  }
+}
+
+// ---------- Çizim ----------
+const bos = new Path2D('M20 15m-7 0a7 7 0 1 0 14 0a7 7 0 1 0-14 0M6 38c2-9 8-13 14-13s12 4 14 13z');
+function avatarCiz(x, y, r, foto, alfa, harf = '') {
+  cx.save(); cx.globalAlpha = alfa;
+  cx.shadowColor = 'rgba(143,208,245,.8)'; cx.shadowBlur = 14;
+  cx.beginPath(); cx.arc(x, y, r + 4, 0, Math.PI * 2); cx.fillStyle = '#8fd0f5'; cx.fill();
+  cx.shadowBlur = 0;
+  cx.beginPath(); cx.arc(x, y, r, 0, Math.PI * 2); cx.clip();
+  if (foto && foto.complete && foto.naturalWidth) cx.drawImage(foto, x - r, y - r, r * 2, r * 2);
+  else { cx.save(); cx.fillStyle = '#cfd6de'; cx.fillRect(x - r, y - r, r * 2, r * 2); cx.translate(x - r, y - r); cx.scale(r / 20, r / 20); cx.fillStyle = '#7a8594'; cx.fill(bos); cx.restore(); }
+  if (JETON_HARF && harf) { cx.fillStyle = 'rgba(0,0,0,.38)'; cx.fillRect(x - r, y - r, r * 2, r * 2); harfYaz(x, y, r * 1.25, harf); }
+  cx.restore();
+}
+// Hediye ikonları referans videodaki gibi "nefes alır": hepsi birlikte yavaşça kararır, sonra canlı renkle parlar
+const IKON_NEFES = 5.0;     // bir kararıp-parlama turu kaç saniye (referansta ~5 sn)
+const IKON_EN_AZ = 0.25;    // en sönük anda opaklık (0 = tamamen kaybolur, 1 = hiç sönmez)
+const IKON_BOY = 23;        // hediye ikonunun boyu (px). Görünür ama göze batmaz; yavaşça yanıp söner (eski: 28)
+function ikonParlaklik() {
+  let p = 0.5 - 0.5 * Math.cos(2 * Math.PI * (performance.now() / 1000) / IKON_NEFES);
+  p = p * p * (3 - 2 * p);   // parlak ve sönük anlarda biraz dursun, geçişler yumuşak
+  return p;
+}
+function rozetCiz(s, yMerkez) {
+  const x = EKRAN.x + 18, h = 40, IK = IKON_BOY;   // IK: hediye ikonu boyu (px)
+  cx.font = '700 22px "Segoe UI", system-ui, sans-serif';
+  const metin = String(s.puan);
+  const w = 7 + IK + 6 + cx.measureText(metin).width + 11;
+  cx.fillStyle = 'rgba(14,22,38,.92)'; cx.strokeStyle = (typeof CANLI !== 'undefined' && CANLI && RENK[s.id]) ? RENK[s.id] + '99' : '#22324d'; cx.lineWidth = 2;
+  yuvarlak(cx, x, yMerkez - h / 2, w, h, 9); cx.fill(); cx.stroke();
+  // TikTok'un kendi hediye ikonları (public/ikon/<şerit>.png): Lazer Çubuğu, GG, Gül, TikTok, Dondurma
+  const ik = resim('ikon/' + s.id + '.png');
+  const a = IKON_EN_AZ + (1 - IKON_EN_AZ) * ikonParlaklik();
+  if (ik && ik.complete && ik.naturalWidth) { cx.save(); cx.globalAlpha = a; cx.filter = `saturate(${(0.5 + 0.7 * (a - IKON_EN_AZ) / (1 - IKON_EN_AZ)).toFixed(2)})`; cx.drawImage(ik, x + 7, yMerkez - IK / 2, IK, IK); cx.restore(); }
+  else if (s.id === 'suriye') { cx.font = '900 14px "Segoe UI", sans-serif'; cx.textBaseline = 'middle'; cx.fillStyle = '#ffd23f'; cx.globalAlpha = a; cx.fillText('GG', x + 8, yMerkez + 1); cx.globalAlpha = 1; }
+  else { cx.font = '20px "Segoe UI Emoji"'; cx.textBaseline = 'middle'; cx.globalAlpha = a; cx.fillText({ kurdistan: '🌹', turkiye: '🎵', azerbaycan: '🍦', afghanistan: '🪄' }[s.id] || '🎁', x + 8, yMerkez + 1); cx.globalAlpha = 1; }
+  harfYaz(x + 7 + IK / 2, yMerkez, IK * 0.78, seritHarf(s.id), 0.9);
+  cx.font = '700 22px "Segoe UI", system-ui, sans-serif'; cx.fillStyle = '#fff'; cx.textBaseline = 'middle'; cx.textAlign = 'left';
+  cx.fillText(metin, x + 7 + IK + 6, yMerkez + 1);
+  return x + w;
+}
+function halkaCiz(x, y, w, h, t) {
+  const yas = (performance.now() - t) / 1600; if (yas > 1) return;
+  const a = yas < .15 ? yas / .15 : 1 - (yas - .15) / .85;
+  cx.save(); cx.globalAlpha = a;
+  cx.shadowColor = 'rgba(70,170,240,.9)'; cx.shadowBlur = 24;
+  cx.strokeStyle = 'rgba(70,170,240,.95)'; cx.lineWidth = 5;
+  cx.beginPath(); cx.ellipse(x, y, w / 2, h / 2, 0, 0, Math.PI * 2); cx.stroke();
+  cx.shadowBlur = 0; cx.setLineDash([7, 7]); cx.strokeStyle = 'rgba(220,235,255,.65)'; cx.lineWidth = 2.5;
+  const don = performance.now() / 500;
+  cx.beginPath(); cx.ellipse(x, y, w / 2 * 1.06, h / 2 * 1.1, 0, don, don + Math.PI * .8); cx.stroke();
+  cx.beginPath(); cx.ellipse(x, y, w / 2 * 1.06, h / 2 * 1.1, 0, don + Math.PI, don + Math.PI * 1.8); cx.stroke();
+  cx.restore();
+}
+
+// ---------- Alt alan: oyun videosu (sessiz, döngü, alanı kırparak doldurur) ----------
+const altVideo = VIDEO_DOSYA ? Object.assign(document.createElement('video'), { src: VIDEO_DOSYA, muted: true, loop: false, playsInline: true, autoplay: true, preload: 'auto' }) : null;
+// Videonun sadece [VIDEO_BAS, süre - VIDEO_SON] aralığı oynar; sona gelince VIDEO_BAS'a sarar
+function videoAralik() {
+  const d = altVideo && altVideo.duration;
+  if (!Number.isFinite(d) || d <= 0) return [0, 0];
+  let a = Math.min(VIDEO_BAS, d - 1), b = d - VIDEO_SON;
+  if (b - a < 3) { a = 0; b = d; }   // ayar videodan uzunsa kesme yapma
+  return [Math.max(0, a), b];
+}
+function videoAraligaGetir() {
+  if (!altVideo) return; const [a, b] = videoAralik(); if (!b) return;
+  if (altVideo.currentTime < a - 0.5 || altVideo.currentTime >= b - 0.05) { altVideo.currentTime = a; altVideo.play().catch(() => {}); }
+}
+function videoAyarUygula(v) { if (Number.isFinite(v.bas)) VIDEO_BAS = v.bas; if (Number.isFinite(v.son)) VIDEO_SON = v.son; videoAraligaGetir(); }
+if (altVideo) {
+  altVideo.addEventListener('loadedmetadata', videoAraligaGetir);
+  altVideo.addEventListener('timeupdate', videoAraligaGetir);
+  altVideo.addEventListener('ended', () => { altVideo.currentTime = videoAralik()[0]; altVideo.play().catch(() => {}); });
+}
+if (altVideo) { altVideo.setAttribute('playsinline', ''); altVideo.play().catch(() => {}); addEventListener('pointerdown', () => altVideo.paused && altVideo.play().catch(() => {})); }
+// Yerleşim (panelden ayarlanır): ust = üst sahnenin ölçeği, videoX = videonun yatay kaydırması (-1 sol, 0 orta, 1 sağ)
+const YER = { odaParlak: 1, hayvanParlak: 1, cizgiParlak: 1, haleParlak: 1, ust: 1, videoX: 0, oyunX: 0, oyunY: 0, videoY: 0, videoZoom: 1, oyunSol: 0, oyunSag: 0, oyunUst: 0, oyunAlt: 0, videoKirp: 0, videoAlt: 0, videoSol: 0, videoSag: 0 };
+// oyunX: üstteki oyunun yatay kaydırması (-1 sol, 1 sağ; genişliğin %25'i kadar). oyunSol/oyunSag: üstteki oyunun yanlarından kesilen pay, yeri koyu kalır. oyunUst/oyunAlt: üstünden/altından kesilir, kalan kısım yukarı toplanır, video da o kadar yukarı uzar (0-0.4)
+// videoKirp/videoAlt/videoSol/videoSag: videonun GÖRÜNEN kısmının üst/alt/sol/sağından kesilen pay (0-0.4); kalan kısım alanı doldurur
+const OYUN_KAYMA = 0.25;
+// oyunY: üstteki oyunun dikey kaydırması (-1 yukarı, 1 aşağı; sahne yüksekliğinin %30'u kadar). Video oyunun altından başlar
+// videoY: videonun dikey kaydırması, videoZoom: videoyu yakınlaştırma (1 = normal). Yakınlaşınca X/Y kaydırma payı artar
+const OYUN_DIKEY = 0.3;
+const oyunKaymaY = () => Math.round(YER.oyunY * OYUN_DIKEY * DUVAR_ALT * YER.ust);
+const ustYukseklik = () => Math.round(DUVAR_ALT * YER.ust * Math.max(.1, 1 - YER.oyunUst - YER.oyunAlt)) + oyunKaymaY();   // üst sahnenin ekranda bittiği yer
+function altVideoCiz() {
+  if (!altVideo || altVideo.readyState < 2 || !altVideo.videoWidth) return;
+  const y0 = ustYukseklik() - 2, aw = W, ah = H - y0, vw = altVideo.videoWidth;
+  if (ah <= 0) return;
+  const vh = altVideo.videoHeight;
+  // 1) "cover": alanı doldur, taşanı kırp (yatayda videoX ile kaydırılır)
+  const px = (YER.videoX + 1) / 2, py = (YER.videoY + 1) / 2;   // kaydırma oranları (0 = sol/üst, 1 = sağ/alt)
+  let o = Math.max(aw / vw, ah / vh) * Math.max(1, YER.videoZoom), sw = aw / o, sh = ah / o, sx = (vw - sw) * px, sy = (vh - sh) * py;
+  // 2) görünen kısmın kenarlarından kes (videodaki yazılar, siyah bantlar vb.)
+  const L = YER.videoSol, R = YER.videoSag, T = YER.videoKirp, B = YER.videoAlt;
+  if (L || R || T || B) {
+    sx += sw * L; sy += sh * T; sw *= Math.max(.1, 1 - L - R); sh *= Math.max(.1, 1 - T - B);
+    // 3) kalan parça alanı bozulmadan (en-boy oranı korunarak) doldursun: gerekirse diğer yönden ortadan kırp
+    o = Math.max(aw / sw, ah / sh); const nw = aw / o, nh = ah / o;
+    sx += (sw - nw) * px; sy += (sh - nh) * py; sw = nw; sh = nh;
+  }
+  cx.drawImage(altVideo, sx, sy, sw, sh, 0, y0, aw, ah);
+}
+// ---------- Canlılık efektleri: renkli şerit ışıkları, iz parçacıkları, vuruş patlaması, +1, lider tacı ----------
+const CANLI = false;                           // false = efektler kapalı (sade görünüm): hale, arkadan dökülen kıvılcımlar, zıplama yok
+const VURUS_EFEKT = false;                     // false = hediye değince hayvan öne atılmaz, lider büyümez, parlama halkası çıkmaz (sade)
+const KARANLIK_ARKA = true;                    // referans ekrandaki gibi: arka plandaki renkli ışıklar çok kısık, çizgiler sabit soluk mavi
+const RENK = { turkiye: '#ff2a4f', kurdistan: '#ffd21f', suriye: '#2fe08a', afghanistan: '#ff7a2f', azerbaycan: '#33b9ff' };
+const parcalar = [], yazilar = [];
+function renkRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function parcaEkle(x, y, renk, n, hiz, boy, omur, yon = 0, yayilma = Math.PI * 2) {
+  for (let i = 0; i < n && parcalar.length < 400; i++) {
+    const a = yon + (Math.random() - .5) * yayilma, v = hiz * (.4 + Math.random() * .8);
+    parcalar.push({ x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, r: boy * (.5 + Math.random() * .7), omur, yas: 0, renk });
+  }
+}
+function parcaCiz(dt) {
+  cx.save(); cx.globalCompositeOperation = 'lighter';
+  for (let i = parcalar.length - 1; i >= 0; i--) {
+    const p = parcalar[i]; p.yas += dt; if (p.yas >= p.omur) { parcalar.splice(i, 1); continue; }
+    const s = dt / 1000; p.x += p.vx * s; p.y += p.vy * s; p.vx *= Math.pow(.15, s); p.vy *= Math.pow(.15, s);
+    const k = 1 - p.yas / p.omur;
+    cx.globalAlpha = k; cx.fillStyle = p.renk;
+    cx.beginPath(); cx.arc(p.x, p.y, p.r * (.4 + k * .6), 0, Math.PI * 2); cx.fill();
+  }
+  cx.restore();
+  for (let i = yazilar.length - 1; i >= 0; i--) {
+    const y = yazilar[i]; y.yas += dt; if (y.yas >= 800) { yazilar.splice(i, 1); continue; }
+    const k = y.yas / 800, b = k < .15 ? .6 + k / .15 * .5 : 1.1 - (k - .15) * .15;
+    cx.save(); cx.globalAlpha = k < .7 ? 1 : 1 - (k - .7) / .3;
+    cx.translate(y.x, y.y - k * 46); cx.scale(b, b);
+    cx.font = '900 34px "Segoe UI", system-ui, sans-serif'; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+    cx.lineWidth = 6; cx.strokeStyle = 'rgba(0,0,0,.75)'; cx.strokeText('+1', 0, 0);
+    cx.fillStyle = y.renk; cx.shadowColor = y.renk; cx.shadowBlur = 16; cx.fillText('+1', 0, 0);
+    cx.restore();
+  }
+}
+// ekranın içi: yavaşça renk değiştiren ışık + her şeridin kendi renginde parıltısı + arada bir ekrandan geçen ışık süpürmesi
+function canliArka(simdi, satirlar) {
+  const t = simdi / 1000;
+  cx.save(); cx.globalCompositeOperation = 'lighter';
+  const hue = (t * 12) % 360;
+  for (let i = 0; i < (KARANLIK_ARKA ? 0 : 2); i++) {
+    const bx = EKRAN.x + EKRAN.w * (.5 + .45 * Math.sin(t * .23 + i * 2.6)), by = EKRAN.y + EKRAN.h * (.5 + .4 * Math.cos(t * .31 + i * 1.7));
+    const g = cx.createRadialGradient(bx, by, 0, bx, by, EKRAN.w * .55);
+    g.addColorStop(0, `hsla(${(hue + i * 150) % 360},90%,55%,.16)`); g.addColorStop(1, 'hsla(0,0%,0%,0)');
+    cx.fillStyle = g; cx.fillRect(EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
+  }
+  for (const { s, g, y } of satirlar) {
+    const [r, gg, b] = renkRgb(RENK[s.id] || '#8fd0f5'), lider = g.hedefSira === 0 && s.puan > 0;
+    const nabiz = .5 + .5 * Math.sin(t * 4 + g.sira);
+    const a = Math.min(1, ((lider ? .26 : .12) + nabiz * .05) * YER.haleParlak) * (KARANLIK_ARKA ? .35 : 1);   // panelden 'Elips ışığı' ile ayarlanır
+    const x1 = Math.min(EKRAN.x + EKRAN.w, g.x + 220);
+    const gr = cx.createLinearGradient(EKRAN.x, 0, x1, 0), tepe = Math.max(.05, Math.min(.95, (g.x - EKRAN.x) / (x1 - EKRAN.x)));
+    gr.addColorStop(0, `rgba(${r},${gg},${b},0)`); gr.addColorStop(tepe * .7, `rgba(${r},${gg},${b},${a * .5})`);
+    gr.addColorStop(tepe, `rgba(${r},${gg},${b},${a})`); gr.addColorStop(1, `rgba(${r},${gg},${b},0)`);
+    // dikey de yumuşak olsun (kutu gibi durmasın)
+    cx.fillStyle = gr; cx.save(); cx.beginPath(); cx.ellipse((EKRAN.x + x1) / 2, y, (x1 - EKRAN.x) / 2, SERIT_H * .48, 0, 0, Math.PI * 2); cx.fill(); cx.restore();
+  }
+  const sp = (t % 5) / 5;   // her 5 sn'de bir çapraz ışık geçer
+  if (sp < .35) {
+    const sx = EKRAN.x - 300 + (EKRAN.w + 600) * (sp / .35);
+    const g = cx.createLinearGradient(sx - 120, 0, sx + 120, 0);
+    g.addColorStop(0, 'rgba(255,255,255,0)'); g.addColorStop(.5, 'rgba(255,255,255,.07)'); g.addColorStop(1, 'rgba(255,255,255,0)');
+    cx.fillStyle = g; cx.save(); cx.translate(sx, EKRAN.y + EKRAN.h / 2); cx.transform(1, 0, -.35, 1, 0, 0); cx.translate(-sx, -(EKRAN.y + EKRAN.h / 2));
+    cx.fillRect(sx - 120, EKRAN.y, 240, EKRAN.h); cx.restore();
+  }
+  cx.restore();
+}
+// Referans videodaki gibi: her şeridin arka planında yumuşak, eğik bir ışık bandı SAĞDAN SOLA geçer.
+// Referansta ölçülen: bir geçiş ~0,85 sn, aynı şeritte ~4-5 sn'de bir, şeritler sırayla (aynı anda değil).
+const PARILTI = { acik: true, sure: 0.85, aralik: 4.6, en: 110, egim: 0.45, guc: 0.17 };
+function seritParilti(simdi, satirlar) {
+  if (!PARILTI.acik) return;
+  const t = simdi / 1000, P = PARILTI;
+  cx.save(); cx.globalCompositeOperation = 'lighter';
+  for (const [k, { y }] of satirlar.entries()) {
+    const aralik = P.aralik * (1 + 0.13 * Math.sin(k * 2.1 + 0.7));   // her şeridin aralığı biraz farklı: düzenli tekrar gibi durmasın
+    const p = ((t + k * 1.73) % aralik) / P.sure; if (p >= 1) continue;
+    const e = p * p * (3 - 2 * p) * 0.35 + p * 0.65;                   // hafif yumuşak başlayıp biten hız
+    const x = EKRAN.x + EKRAN.w + P.en * 1.5 - e * (EKRAN.w + P.en * 3);
+    const a = P.guc * Math.pow(Math.sin(Math.PI * p), 0.6);
+    const ust = y - SERIT_H / 2, g = cx.createLinearGradient(x - P.en, 0, x + P.en, 0);
+    g.addColorStop(0, 'rgba(150,200,255,0)'); g.addColorStop(0.42, `rgba(170,215,255,${(a * 0.55).toFixed(3)})`);
+    g.addColorStop(0.5, `rgba(225,240,255,${a.toFixed(3)})`); g.addColorStop(0.58, `rgba(170,215,255,${(a * 0.55).toFixed(3)})`); g.addColorStop(1, 'rgba(150,200,255,0)');
+    cx.save(); cx.beginPath(); cx.rect(EKRAN.x, ust, EKRAN.w, SERIT_H); cx.clip();
+    cx.translate(x, y); cx.transform(1, 0, -P.egim, 1, 0, 0); cx.translate(-x, -y);   // eğik bant
+    cx.fillStyle = g; cx.fillRect(x - P.en, ust, P.en * 2, SERIT_H); cx.restore();
+  }
+  cx.restore();
+}
+function tacCiz(x, y, boy, simdi) {
+  const z = Math.sin(simdi / 220) * 4, d = Math.sin(simdi / 400) * .12;
+  cx.save(); cx.translate(x, y + z); cx.rotate(d);
+  cx.shadowColor = 'rgba(255,210,60,.95)'; cx.shadowBlur = 22;
+  cx.font = `${boy}px "Segoe UI Emoji", "Apple Color Emoji", sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+  cx.fillText('👑', 0, 0); cx.restore();
+}
+
+// ---------- Oda ışıkları: lambader birincinin bayrak renkleriyle yumuşakça döner, JBL ışığı yanıp söner ----------
+const BAYRAK_RENK = {
+  turkiye: ['#ff1f3d', '#ffffff'],
+  kurdistan: ['#ff2a2a', '#ffffff', '#1fc35a', '#ffd200'],
+  suriye: ['#16c25a', '#ffffff', '#ff2a2a'],
+  afghanistan: ['#ff2a2a', '#16c25a', '#ffffff'],
+  azerbaycan: ['#00b5e2', '#ef3340', '#16c25a'],
+};
+const LAMBA_ADIM = 3.5;   // her renk kaç saniye (geçiş dahil) — yavaş, gerçek RGB lamba gibi
+// Çakar (birinci olan ülkenin renkleri arkadaki LED'de yanıp söner)
+const CAKAR_ADIM = 0.55;      // her renk kaç saniye sürer (bu sürede 2 kez çakar)
+const CAKAR_ARA = 0.17;       // aynı renkteki iki çakma arası (sn)
+const CAKAR_YANIK = 0.06;     // her çakmada LED'in tam yanık kaldığı süre (sn)
+const CAKAR_SONUM = 0.07;     // sönme hızı (sn) — gerçek LED gibi kısa bir kuyruk
+const CAKAR_TABAN = 0.22;     // sönükken kalan ışık (0 = tamamen kapanır). Düşük ama 0 değil: gerçek LED çubuk gibi
+const CAKAR_DUVAR = 330;      // duvara vuran ışığın yarıçapı (piksel)
+const CAKAR_DUVAR_GUC = 0.16; // duvara vuran ışığın şiddeti (0-1). Yükseltirsen daha parlak olur
+let lambaRgb = [255, 255, 255];
+function hexRgb(h) { const n = parseInt(h.slice(1), 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
+function hslRgb(h) { const f = n => { const k = (n + h / 30) % 12; return 255 * (.5 - .5 * Math.max(-1, Math.min(k - 3, 9 - k, 1))); }; return [f(0), f(8), f(4)]; }
+function odaIsiklari(simdi, dt) {
+  if (!SAHNE || !SAHNE.lamba) return;
+  const t = simdi / 1000;
+  // hedef renk: birinci varsa onun bayrak renkleri arasında yumuşak geçiş, yoksa RGB gökkuşağı
+  const sirali = [...seritler].sort((a, b) => b.puan - a.puan), lider = sirali[0];
+  let hedef, isik = 1;   // isik: LED'in o anki parlaklığı (0 = sönük, 1 = tam yanık)
+  const liste = lider && lider.puan > 0 && !(sirali[1] && sirali[1].puan === lider.puan) && BAYRAK_RENK[lider.id];
+  if (liste) {
+    // Çakar: her bayrak rengi art arda iki kez çakar, sonra sıradaki renge geçer (polis lambası gibi).
+    // Renk, LED söndüğü anda değişir; böylece renk geçişi göze batmaz.
+    const f = t / CAKAR_ADIM, i = Math.floor(f) % liste.length, x = (f % 1) * CAKAR_ADIM;
+    hedef = hexRgb(liste[i]);
+    const flas = d => d < 0 ? 0 : d < CAKAR_YANIK ? 1 - Math.pow(1 - d / CAKAR_YANIK, 3) * .15 : Math.exp(-(d - CAKAR_YANIK) / CAKAR_SONUM);
+    isik = CAKAR_TABAN + (1 - CAKAR_TABAN) * Math.max(flas(x), flas(x - CAKAR_ARA));
+    lambaRgb = hedef;
+  } else {
+    hedef = hslRgb((t * 14) % 360);
+    const k = 1 - Math.pow(.15, dt / 1000);
+    lambaRgb = lambaRgb.map((v, n) => v + (hedef[n] - v) * k);
+  }
+  // gerçek LED gibi: renk biraz beyaza karışık (aşırı doygun "oyun" rengi değil)
+  const [r, g, b] = lambaRgb.map(v => Math.round(v * .82 + 255 * .18)), L = SAHNE.lamba;
+  const mx = (L.x1 + L.x2) / 2, my = (L.y1 + L.y2) / 2;
+  const m = lambaMaske();
+  cx.save();
+  if (m) {
+    // fotoğraftaki gerçek ışığı (çubuk + duvardaki halesi) yeniden renklendir: parlaklık fotoğraftan, renk lambadan
+    const tc = m.renkli.getContext('2d');
+    tc.globalCompositeOperation = 'source-over'; tc.clearRect(0, 0, m.w, m.h);
+    tc.fillStyle = `rgb(${r},${g},${b})`; tc.fillRect(0, 0, m.w, m.h);
+    tc.globalCompositeOperation = 'destination-in'; tc.drawImage(m.maske, 0, 0);
+    cx.globalCompositeOperation = 'color'; cx.drawImage(m.renkli, m.x, m.y);
+    if (isik < 1) {
+      // LED sönükken fotoğraftaki parlak çubuk ve halesi de kararsın (sadece ışığın olduğu yerler, duvar değil)
+      const gri = Math.round(255 * (.30 + .70 * isik));
+      tc.globalCompositeOperation = 'source-over'; tc.clearRect(0, 0, m.w, m.h);
+      tc.fillStyle = `rgb(${gri},${gri},${gri})`; tc.fillRect(0, 0, m.w, m.h);
+      tc.globalCompositeOperation = 'destination-in'; tc.drawImage(m.maske, 0, 0);
+      cx.globalCompositeOperation = 'multiply'; cx.drawImage(m.renkli, m.x, m.y);
+    }
+  }
+  // duvara düşen ışık: çubuğun hemen çevresi (yoğun) + duvarda geniş, çok hafif yayılan renk. Çakarla birlikte yanıp söner
+  cx.globalCompositeOperation = 'screen';
+  // ışık sadece duvara düşsün, TV ekranının üstüne taşmasın (gerçekte ekran ışığı yansıtmaz)
+  cx.beginPath(); cx.rect(0, 0, W, DUVAR_ALT); cx.rect(EKRAN.x - 6, EKRAN.y - 6, EKRAN.w + 12, EKRAN.h + 12); cx.clip('evenodd');
+  cx.save();
+  cx.translate(mx, my); cx.rotate(Math.atan2(L.y2 - L.y1, L.x2 - L.x1) - Math.PI / 2); cx.scale(.75, 1.25);
+  const gr = cx.createRadialGradient(0, 0, 2, 0, 0, 170), y1 = .40 * isik;
+  gr.addColorStop(0, `rgba(${r},${g},${b},${y1})`); gr.addColorStop(.25, `rgba(${r},${g},${b},${y1 * .42})`);
+  gr.addColorStop(.6, `rgba(${r},${g},${b},${y1 * .12})`); gr.addColorStop(1, `rgba(${r},${g},${b},0)`);
+  cx.fillStyle = gr; cx.fillRect(-170, -170, 340, 340);
+  cx.restore();
+  if (liste) {
+    // duvara vuran geniş yansıma: lambanın arkasındaki duvarda yumuşak, düşük şiddetli renk (göz yormasın)
+    const gy = cx.createRadialGradient(mx, my + 10, 10, mx, my + 10, CAKAR_DUVAR);
+    const y2 = CAKAR_DUVAR_GUC * Math.max(0, (isik - CAKAR_TABAN) / (1 - CAKAR_TABAN));
+    gy.addColorStop(0, `rgba(${r},${g},${b},${y2})`); gy.addColorStop(.35, `rgba(${r},${g},${b},${y2 * .45})`);
+    gy.addColorStop(.7, `rgba(${r},${g},${b},${y2 * .12})`); gy.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    cx.fillStyle = gy; cx.fillRect(mx - CAKAR_DUVAR, my + 10 - CAKAR_DUVAR, CAKAR_DUVAR * 2, CAKAR_DUVAR * 2);
+  }
+  cx.restore();
+  // TV'nin altındaki yansıma: fotoğraftaki pembe ışık lambayla AYNI renkte ve AYNI anda yanıp söner
+  const ym = yansimaMaske();
+  if (ym) {
+    const tc = ym.renkli.getContext('2d');
+    cx.save();
+    tc.globalCompositeOperation = 'source-over'; tc.clearRect(0, 0, ym.w, ym.h);
+    tc.fillStyle = `rgb(${r},${g},${b})`; tc.fillRect(0, 0, ym.w, ym.h);
+    tc.globalCompositeOperation = 'destination-in'; tc.drawImage(ym.maske, 0, 0);
+    cx.globalCompositeOperation = 'color'; cx.drawImage(ym.renkli, ym.x, ym.y);
+    // çakınca hafifçe parlasın (screen), sönükken kararsın (multiply) — lambadaki gibi
+    cx.globalCompositeOperation = 'screen'; cx.globalAlpha = .14 * isik; cx.drawImage(ym.renkli, ym.x, ym.y); cx.globalAlpha = 1;
+    if (isik < 1) {
+      const gri = Math.round(255 * (.35 + .65 * isik));
+      tc.globalCompositeOperation = 'source-over'; tc.clearRect(0, 0, ym.w, ym.h);
+      tc.fillStyle = `rgb(${gri},${gri},${gri})`; tc.fillRect(0, 0, ym.w, ym.h);
+      tc.globalCompositeOperation = 'destination-in'; tc.drawImage(ym.maske, 0, 0);
+      cx.globalCompositeOperation = 'multiply'; cx.drawImage(ym.renkli, ym.x, ym.y);
+    }
+    cx.restore();
+  }
+  // ekranın üst çerçevesine taşan ışık olmasın: ekranın kendisi zaten oyunla çizilecek
+  // JBL ışığı: gerçek hoparlör gibi yavaşça söner-yanar (sert yanıp sönme yok)
+  if (SAHNE.jbl) {
+    const J = SAHNE.jbl;
+    let p = .5 + .5 * Math.sin(t * Math.PI * 2 / 3.2);   // 3,2 sn'de bir nefes
+    p = .12 + .88 * p * p * (3 - 2 * p);
+    cx.save();
+    cx.fillStyle = '#161415'; yuvarlak(cx, J.x - 2, J.y - 6.5, 4, 13, 2); cx.fill();   // asıl ışığı kapat
+    cx.globalAlpha = p; cx.fillStyle = '#eef3ff'; yuvarlak(cx, J.x - 1.2, J.y - 5.5, 2.4, 11, 1.2); cx.fill();
+    cx.globalCompositeOperation = 'screen'; cx.globalAlpha = 1;
+    const yg = cx.createRadialGradient(J.x, J.y, 0, J.x, J.y, 14);
+    yg.addColorStop(0, `rgba(225,235,255,${.28 * p})`); yg.addColorStop(1, 'rgba(225,235,255,0)');
+    cx.fillStyle = yg; cx.fillRect(J.x - 14, J.y - 14, 28, 28);
+    cx.restore();
+  }
+}
+// Lambanın fotoğraftaki ışığından maske (bir kez): parlak çubuk ve duvardaki halesi; koyu direk ve duvar hariç
+// TV altındaki yansımanın maskesi (bir kez): fotoğrafta pembe/ılık parlayan yerler, elips içinde yumuşakça
+let _yansimaMaske = null;
+function yansimaMaske() {
+  if (_yansimaMaske !== null) return _yansimaMaske || null;
+  if (!SAHNE || !SAHNE.yansima) { _yansimaMaske = false; return null; }
+  if (!tvFoto || !tvFoto.complete || !tvFoto.naturalWidth) return null;
+  const Y = SAHNE.yansima, x = Math.round(Y.x - Y.rx), y = Math.round(Y.y - Y.ry), w = Math.round(Y.rx * 2), h = Math.round(Y.ry * 2);
+  const kaynak = document.createElement('canvas'); kaynak.width = w; kaynak.height = h;
+  const kc = kaynak.getContext('2d', { willReadFrequently: true });
+  kc.drawImage(tvFoto, x * tvFoto.naturalWidth / W, y * tvFoto.naturalHeight / SAHNE.h, w * tvFoto.naturalWidth / W, h * tvFoto.naturalHeight / SAHNE.h, 0, 0, w, h);
+  const id = kc.getImageData(0, 0, w, h), d = id.data;
+  for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) {
+    const k = (j * w + i) * 4, R = d[k], G = d[k + 1], B = d[k + 2];
+    const pembe = R - G * .7 - B * .3;                       // pembe ışık: kırmızı baskın, yeşil düşük (sarı halı çizgisi elenir)
+    let a = (pembe - 18) / 40; a = Math.max(0, Math.min(1, a)); a = a * a * (3 - 2 * a);
+    const ex = (i - w / 2) / (w / 2), ey = (j - h / 2) / (h / 2), e = Math.max(0, 1 - (ex * ex + ey * ey));
+    d[k] = d[k + 1] = d[k + 2] = 255; d[k + 3] = Math.round(a * e * e * 210);   // 210: renk tam boyanmasın, zeminin dokusu görünsün
+  }
+  kc.putImageData(id, 0, 0);
+  const renkli = document.createElement('canvas'); renkli.width = w; renkli.height = h;
+  _yansimaMaske = { x, y, w, h, maske: kaynak, renkli };
+  return _yansimaMaske;
+}
+let _lambaMaske = null;
+function lambaMaske() {
+  if (_lambaMaske !== null) return _lambaMaske || null;
+  if (!tvFoto || !tvFoto.complete || !tvFoto.naturalWidth) return null;
+  const L = SAHNE.lamba, x = Math.round(Math.min(L.x1, L.x2) - 70), y = Math.round(Math.min(L.y1, L.y2) - 80);
+  const w = Math.round(Math.abs(L.x2 - L.x1) + 140), h = Math.round(Math.min(SAHNE.ekran.y - 2, Math.max(L.y1, L.y2) + 60) - y);
+  const kaynak = document.createElement('canvas'); kaynak.width = w; kaynak.height = h;
+  const kc = kaynak.getContext('2d', { willReadFrequently: true });
+  kc.drawImage(tvFoto, x * tvFoto.naturalWidth / W, y * tvFoto.naturalHeight / SAHNE.h, w * tvFoto.naturalWidth / W, h * tvFoto.naturalHeight / SAHNE.h, 0, 0, w, h);
+  const id = kc.getImageData(0, 0, w, h), d = id.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const lum = d[i] * .299 + d[i + 1] * .587 + d[i + 2] * .114;
+    let a = (lum - 72) / 110; a = Math.max(0, Math.min(1, a)); a = a * a * (3 - 2 * a);
+    d[i] = d[i + 1] = d[i + 2] = 255; d[i + 3] = Math.round(a * 255);
+  }
+  kc.putImageData(id, 0, 0);
+  const renkli = document.createElement('canvas'); renkli.width = w; renkli.height = h;
+  _lambaMaske = { x, y, w, h, maske: kaynak, renkli };
+  return _lambaMaske;
+}
+
+// ---- Hareket çeşitliliği (degisim.js): kurtların hareketi 5 dk'lık dönemlerle yavaşça değişir ----
+// Yayın saati sayfa açılınca başlar. Panelden test: belli bir döneme atla, zamanı hızlandır, canlıya dön.
+const SAYFA_BAS = performance.now();
+const DEGISIM = { mod: 'canli', bas: SAYFA_BAS, ofset: 0, hiz: 1 };
+function degisimSn(simdi) { return DEGISIM.ofset + (simdi - DEGISIM.bas) / 1000 * DEGISIM.hiz; }
+function degisimKomut(m, simdi = performance.now()) {
+  const sn = degisimSn(simdi);
+  if (m.islem === 'canli') Object.assign(DEGISIM, { mod: 'canli', bas: SAYFA_BAS, ofset: 0, hiz: 1 });
+  else if (m.islem === 'donem') Object.assign(DEGISIM, { mod: 'test', bas: simdi, ofset: Math.max(0, Number(m.saniye) || 0), hiz: Number(m.hiz) || DEGISIM.hiz });
+  else if (m.islem === 'hiz') Object.assign(DEGISIM, { mod: DEGISIM.mod === 'canli' && m.hiz === 1 ? 'canli' : 'test', bas: simdi, ofset: sn, hiz: Math.max(0.1, Number(m.hiz) || 1) });
+}
+let degisimRapor = 0;
+function degisimBildir(simdi, D) {
+  if (simdi - degisimRapor < 1000 || !window.oyunSoket || window.oyunSoket.readyState !== 1) return;
+  degisimRapor = simdi;
+  window.oyunSoket.send(JSON.stringify({ tip: 'degisimDurum', mod: DEGISIM.mod, hiz: DEGISIM.hiz, saniye: Math.round(D.saniye),
+    donem: D.donem, gecis: +D.gecis.toFixed(2), kosu: +D.kosu.toFixed(3), zoom: +D.zoom.toFixed(3), ton: Math.round(D.ton), olcek: +D.olcek.toFixed(3), kayma: +D.kayma.toFixed(1) }));
+}
+
+let onceki = performance.now(), yenilemeMs = 1000 / 60, yenilemeOnceki = performance.now(), cizgiFaz = 0;
+function kare(simdi) {
+  const dt = Math.min(50, simdi - onceki); onceki = simdi;
+  // Koşu karesi ekran yenilemesine kilitli: 60 Hz'de (OBS) her yenilemede TAM 1 kare, 30 Hz'de tam 2 kare.
+  // Yenileme aralığı yumuşatılarak ölçülür; anlık gecikmeler kare atlatmaz (koşu sıçramaz, en fazla bir an yavaşlar).
+  yenilemeMs += (Math.min(100, Math.max(1, simdi - yenilemeOnceki)) - yenilemeMs) * 0.05; yenilemeOnceki = simdi;
+  if (yenilemeMs >= 12.5) { kosuAdim += Math.max(1, Math.round(yenilemeMs * KOSU_KARE_HZ / 1000)); kosuSaat = kosuAdim; }
+  else { kosuSaat += dt * KOSU_KARE_HZ / 1000; kosuAdim = Math.floor(kosuSaat); }   // 80 Hz üstü ekranlarda zamana göre
+  const D = window.Degisim ? Degisim.deger(degisimSn(simdi)) : null;
+  const NA = nabizAyar(D);
+  if (D) degisimBildir(simdi, D);
+  cx.clearRect(0, 0, W, H);
+  altVideoCiz();
+  // üst sahne ölçeklenir: yukarıya yaslı, yatayda ortalı. Küçülünce yanlar koyu zeminle dolar
+  if (YER.ust < 1 || YER.oyunX || YER.oyunY > 0 || YER.oyunSol || YER.oyunSag) { cx.fillStyle = '#07070c'; cx.fillRect(0, 0, W, Math.max(0, ustYukseklik())); }
+  cx.save(); cx.translate(W * (1 - YER.ust) / 2 + YER.oyunX * W * OYUN_KAYMA, -DUVAR_ALT * YER.oyunUst * YER.ust + oyunKaymaY()); cx.scale(YER.ust, YER.ust);
+  if (YER.oyunSol || YER.oyunSag || YER.oyunUst || YER.oyunAlt) {   // oyunun kenarlarını kes (üst kesilince sahne yukarı kayar)
+    cx.beginPath(); cx.rect(W * YER.oyunSol, DUVAR_ALT * YER.oyunUst, W * Math.max(.1, 1 - YER.oyunSol - YER.oyunSag), DUVAR_ALT * Math.max(.1, 1 - YER.oyunUst - YER.oyunAlt)); cx.clip();
+  }
+  cx.drawImage(arka, 0, 0);
+  odaIsiklari(simdi, dt);
+  cx.save(); ekranYolu(cx); cx.clip();
+  // ekrandaki arka plan (dağlar) yavaşça yakınlaşır ve kayar: kamera hafifçe geziniyor gibi (dönemlerle değişir)
+  if (D) {
+    const z = D.zoom, sw = EKRAN.w / z, sh = EKRAN.h / z, px = (EKRAN.w - sw) / 2, py = (EKRAN.h - sh) / 2;
+    cx.drawImage(arka, EKRAN.x + px + D.panX * px, EKRAN.y + py + D.panY * py, sw, sh, EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
+  }
+  const k = 1 - Math.pow(0.0015, dt / 1000);  // yumuşak geçiş katsayısı
+  const satirlar = [];
+  for (const s of seritler) {
+    const g = gorsel[s.id]; if (!g || g.hedefX === undefined) continue;
+    g.x += (g.hedefX - g.x) * k;
+    g.sira += (g.hedefSira - g.sira) * Math.min(1, k * 1.6);
+    g.atil *= Math.pow(0.004, dt / 1000);
+    g.buyu *= Math.pow(0.03, dt / 1000);   // büyüme ~0,3 sn'de geri iner
+    // jeton nabzı: küçük adımlarla yay hesabı (kare hızından bağımsız, pürüzsüz)
+    if (g.nb || g.nbV) {   // NA: bu karenin dönem ayarı
+      for (let kalan = Math.min(dt, 100); kalan > 0; kalan -= 4) {
+        const h = Math.min(4, kalan) / 1000;
+        g.nbV += (-NA.w * NA.w * g.nb - 2 * NA.z * NA.w * g.nbV) * h;
+        g.nb = Math.max(-0.08, Math.min(NABIZ_MAX, g.nb + g.nbV * h));
+      }
+      if (Math.abs(g.nb) < 0.0005 && Math.abs(g.nbV) < 0.01) g.nb = g.nbV = 0;
+    }
+    satirlar.push({ s, g, y: EKRAN.y + SERIT_H * (g.sira + 0.5) });
+  }
+  if (CANLI) canliArka(simdi, satirlar);
+  seritParilti(simdi, satirlar);
+  // hayvanlar
+  let tac = null;
+  for (const [k, { s, g, y: y0 }] of satirlar.entries()) {
+    // hareket çeşitliliği: salınım, boy ve ileri-geri kayma dönemlerle değişir (hepsi akıcı, piksel altı).
+    // Koşu animasyonuna DOKUNULMAZ: her ekran yenilemesinde tam 1 kare ilerler, döngü kusursuz kalır.
+    const kk = k % (window.Degisim ? Degisim.KURT : 1);
+    const tempo = D ? D.kosu * D.hayvan[kk] : 1;   // sadece salınım/kayma temposu
+    g.kaymaFaz = (g.kaymaFaz || 0) + dt / 1000 * 2 * Math.PI * 0.07 * (D ? tempo : 0);
+    const olc = D ? D.olcek : 1;
+    const m = g.meta, sc = (SERIT_H * HAYVAN_BOY * olc) / m.h, dw = m.w * sc, dh = m.h * sc;
+    // her kurt sabit bir faz farkıyla koşar (aynı anda aynı adımı atmasınlar); fark hiç değişmez → sıçrama yok
+    // Döngü sadece kusursuz kapanan aralıkta döner (sprites.json: dongu_bas..dongu_son). Sprite'ın son kareleri
+    // bozuk/tekrarlı olduğu için tümünü oynatınca her turda takılıp başa sarıyordu.
+    const dBas = m.dongu_bas ?? 0, dUzun = (m.dongu_son ?? m.kare - 1) - dBas + 1;
+    const fazKare = Math.floor(dUzun * ((k * 0.381966 + 0.17) % 1));
+    const fr = dBas + (kosuAdim + fazKare) % dUzun;
+    const burun = g.x + g.atil + (D ? Math.sin(g.kaymaFaz + D.faz[kk]) * D.kayma : 0);
+    const lider = g.hedefSira === 0 && s.puan > 0;
+    // koşarken hafif yaylanma (her hayvan farklı fazda)
+    const y = CANLI ? y0 - Math.abs(Math.sin(simdi * HIZ / 260 + g.sira * 1.3)) * SERIT_H * 0.035 : y0;   // kurtlar aşağı-yukarı oynamaz
+    const b = 1 + g.buyu + (g.nb || 0), bw = dw * b, bh = dh * b, ox = burun - dw / 2;   // merkezden büyür
+    if (CANLI) {
+      const renk = RENK[s.id] || '#8fd0f5', [r, gg, bb] = renkRgb(renk);
+      // yerdeki gölge
+      cx.save(); cx.fillStyle = 'rgba(0,0,0,.35)'; cx.beginPath(); cx.ellipse(ox, y0 + bh * .42, bw * .36, bh * .07, 0, 0, Math.PI * 2); cx.fill(); cx.restore();
+      // arkasındaki renkli hale (lider daha parlak, nabız gibi atar)
+      const nab = .5 + .5 * Math.sin(simdi / 180 + g.sira);
+      const ha = cx.createRadialGradient(ox, y, 0, ox, y, bw * .6);
+      ha.addColorStop(0, `rgba(${r},${gg},${bb},${Math.min(1, ((lider ? .42 : .22) + nab * .1) * YER.haleParlak) * (KARANLIK_ARKA ? .4 : 1)})`); ha.addColorStop(1, `rgba(${r},${gg},${bb},0)`);
+      cx.save(); cx.globalCompositeOperation = 'lighter'; cx.fillStyle = ha; cx.fillRect(ox - bw * .6, y - bw * .6, bw * 1.2, bw * 1.2); cx.restore();
+      // ayak tozu / hız izi (arkasından renkli kıvılcımlar)
+      if (Math.random() < dt / (lider ? 22 : 45)) parcaEkle(ox - bw * .42, y0 + bh * .3 * Math.random(), Math.random() < .3 ? '#fff' : renk, 1, 260, lider ? 5 : 3.5, 550, Math.PI, .6);
+      // birinci: hafif altın parıltı (taç yok)
+      if (lider) {
+        const ap = (.5 + .5 * Math.sin(simdi / 260)) * (KARANLIK_ARKA ? .3 : 1) - (KARANLIK_ARKA ? .14 : 0);   // karanlık arkada altın parıltı çok hafif
+        const al = cx.createRadialGradient(ox, y, 0, ox, y, bw * .62);
+        al.addColorStop(0, `rgba(255,205,70,${.22 + ap * .12})`); al.addColorStop(.6, `rgba(255,190,50,${.08 + ap * .05})`); al.addColorStop(1, 'rgba(255,190,50,0)');
+        cx.save(); cx.globalCompositeOperation = 'lighter'; cx.fillStyle = al; cx.fillRect(ox - bw * .62, y - bw * .62, bw * 1.24, bw * 1.24); cx.restore();
+        if (Math.random() < dt / 120) parcaEkle(ox + (Math.random() - .5) * bw * .6, y + (Math.random() - .5) * bh * .6, '#ffd75a', 1, 30, 2.5, 700, -Math.PI / 2, 1);
+      }
+    }
+    if (g.halka) halkaCiz(burun - dw * 0.42, y, dw * 0.78, SERIT_H * 0.96, g.halka);
+    if (g.kontrastli) { const sut = m.sutun || m.kare; cx.drawImage(g.kontrastli, (fr % sut) * g.kw, Math.floor(fr / sut) * g.kh, g.kw, g.kh, ox - bw / 2, y - bh / 2 + SERIT_H * 0.02, bw, bh); }
+    else if (g.img.complete && g.img.naturalWidth) cx.drawImage(g.img, (fr % (m.sutun || m.kare)) * m.w, Math.floor(fr / (m.sutun || m.kare)) * m.h, m.w, m.h, ox - bw / 2, y - bh / 2 + SERIT_H * 0.02, bw, bh);
+    if (HAYVAN_YAZI) {   // referanstaki gibi: hayvanın gövdesinde kanal adı (büyük, kalın, gövdeyi kaplar)
+      cx.save(); cx.font = `700 ${Math.round(bh * HAYVAN_YAZI_BOY)}px "Segoe UI", system-ui, sans-serif`; cx.textAlign = 'center'; cx.textBaseline = 'middle';
+      const tx = ox + bw * 0.03, ty = y + SERIT_H * 0.03;
+      cx.translate(tx, ty); cx.scale(HAYVAN_YAZI_EN, 1);   // yatayda genişlet
+      const yw = cx.measureText(HAYVAN_YAZI).width, yh = bh * HAYVAN_YAZI_BOY;
+      if (HAYVAN_YAZI_BANT > 0) { cx.fillStyle = `rgba(10,12,20,${HAYVAN_YAZI_BANT})`; yuvarlak(cx, -yw / 2 - 8, -yh * 0.62, yw + 16, yh * 1.24, yh * 0.35); cx.fill(); }
+      cx.lineJoin = 'round'; cx.lineWidth = Math.max(2.5, yh * 0.22); cx.strokeStyle = 'rgba(0,0,0,.55)'; cx.strokeText(HAYVAN_YAZI, 0, 0);
+      cx.fillStyle = '#fff'; cx.fillText(HAYVAN_YAZI, 0, 0); cx.restore();
+    }
+  }
+  if (CANLI) parcaCiz(dt);
+  // çizgiler (renkleri yavaşça gökkuşağı gibi döner)
+  // çizgiler: akış hızı, yüksekliği ve parlaklığı dönemlerle değişir (hız birikimli: değişirken sıçramaz)
+  cizgiFaz += dt / 1000 * CIZGI_HIZ * (D ? D.cizgiHiz : 1);
+  const kayma = cizgiFaz % CIZGI_ADIM, cy = D ? D.cizgiY : 0;
+  const cParlak = YER.cizgiParlak * (D ? D.cizgiParlak : 1);
+  if (CANLI && !KARANLIK_ARKA) cx.filter = `hue-rotate(${(simdi / 30) % 360}deg) saturate(1.4)` + (cParlak !== 1 ? ` brightness(${cParlak})` : '');
+  else if (cParlak !== 1) cx.filter = `brightness(${cParlak.toFixed(3)})`;
+  for (let i = 1; i < 5; i++) cizgi(cx, EKRAN.y + SERIT_H * i + cy, kayma);
+  cizgi(cx, EKRAN.y + EKRAN.h - 3 + cy * 0.4, kayma);
+  cx.filter = 'none';
+  // rozetler: yeri ve boyu dönemlerle değişir
+  const rozetSag = {}, rX0 = EKRAN.x + 18;
+  for (const { s, y } of satirlar) {
+    if (!D) { rozetSag[s.id] = rozetCiz(s, y); continue; }
+    const o = D.rozetOlcek;
+    cx.save(); cx.translate(rX0 + D.rozetX, y + D.rozetY); cx.scale(o, o); cx.translate(-rX0, -y);
+    const sag = rozetCiz(s, y); cx.restore();
+    rozetSag[s.id] = rX0 + D.rozetX + (sag - rX0) * o;
+  }
+  // avatar uçuşları
+  for (let i = ucanlar.length - 1; i >= 0; i--) {
+    const u = ucanlar[i], g = gorsel[u.id]; const sat = satirlar.find(r => r.s.id === u.id);
+    if (!g || !sat) { if (u.sayar && bekleyen[u.id] > 0) bekleyen[u.id]--; ucanlar.splice(i, 1); continue; }
+    const p = (simdi - u.bas) / u.sure; if (p < 0) continue;
+    if (p >= 1) {
+      ucanlar.splice(i, 1);
+      if (VURUS_EFEKT) { g.atil = Math.min(28, g.atil + 14); if (g.hedefSira === 0) g.buyu = Math.min(LIDER_BUYUME_MAX, g.buyu + LIDER_BUYUME); }
+      if (JETON_NABIZ) { g.nb = g.nb || 0; g.nbV = (g.nbV || 0) + NA.tekme; }
+      // değdi: sayaç 1 artar, hayvan bir tık ilerler
+      if (u.sayar && bekleyen[u.id] > 0) { bekleyen[u.id]--; sat.s.puan++; hedefleriHesapla(); }
+      // değme anındaki kıvılcım patlaması ve uçan "+1" kaldırıldı (TikTok "tekrarlayan tetikleyici" ihlali; referans kadar sade)
+      g.son = g.son.filter(t => simdi - t < 1500); g.son.push(simdi);
+      if (VURUS_EFEKT && g.son.length >= 3) g.halka = simdi;   // seri gelirse parlama halkası
+      continue;
+    }
+    const e = p < .25 ? 0 : (p - .25) / .75, ee = e * e * (3 - 2 * e);
+    const bas = rozetSag[u.id] + 44, son = g.x - (g.meta.w * (SERIT_H * HAYVAN_BOY) / g.meta.h) * 0.25;
+    const alfa = p < .1 ? p / .1 : (p > .9 ? (1 - p) / .1 : 1);
+    if (AVATAR_GOSTER) avatarCiz(bas + (son - bas) * ee, sat.y, AVATAR_BOY, u.foto, alfa, seritHarf(u.id));
+  }
+  // ekranın renk tonu ve parlaklığı dönemlerle çok yavaş değişir (çizgiler, kurtlar, rozetler, arka plan birlikte)
+  if (D) {
+    cx.save();
+    cx.globalCompositeOperation = 'soft-light'; cx.fillStyle = `hsla(${D.ton.toFixed(1)},70%,55%,${(D.tonA * 2.2).toFixed(3)})`;
+    cx.fillRect(EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
+    if (D.parlak < 0) { cx.globalCompositeOperation = 'source-over'; cx.fillStyle = `rgba(0,0,0,${(-D.parlak).toFixed(3)})`; }
+    else { cx.globalCompositeOperation = 'screen'; cx.fillStyle = `rgba(255,255,255,${(D.parlak * 0.6).toFixed(3)})`; }
+    cx.fillRect(EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h);
+    cx.restore();
+  }
+  cx.restore();
+  cx.drawImage(cam, 0, 0);
+  if (ustYazi && ustYazi.complete && ustYazi.naturalWidth) { const Y = SAHNE.ustYazi; cx.drawImage(ustYazi, Y.x, Y.y, Y.w, Y.h); }   // yazı oyunun üstünde
+  cx.restore();
+  requestAnimationFrame(kare);
+}
+
+// ---------- Sunucu bağlantısı ----------
+function sesAyarUygula(s) {
+  if (Number.isFinite(s.tik)) SES_SEVIYE = s.tik;
+  if (Number.isFinite(s.gecikme)) SES_KAYMA = s.gecikme;
+  if (Number.isFinite(s.muzik) && typeof muzikSeviyeAyarla === 'function') muzikSeviyeAyarla(s.muzik);
+  if (Number.isFinite(s.anons) && typeof anonsSeviyeAyarla === 'function') anonsSeviyeAyarla(s.anons);
+}
+function soket() {
+  const ws = new WebSocket('ws://' + location.host + '/?rol=oyun');
+  window.oyunSoket = ws;   // muzik.js müzik durumunu panele bu bağlantıyla bildirir
+  ws.onmessage = e => {
+    const m = JSON.parse(e.data);
+    if (m.ses) sesAyarUygula(m.ses);   // panelden ses ayarı (durum ve 'ses' mesajlarında gelir)
+    if (m.video) videoAyarUygula(m.video);   // panelden alt video başı/sonu kesme
+    if (m.yer) {   // panelden yerleşim
+      const eskiOda = YER.odaParlak, eskiHayvan = YER.hayvanParlak;
+      for (const k of Object.keys(YER)) if (Number.isFinite(m.yer[k])) YER[k] = m.yer[k];
+      if (YER.odaParlak !== eskiOda) arkaCiz();   // oda parlaklığı arka plana bir kez işlenir
+      if (YER.hayvanParlak !== eskiHayvan) hayvanlariYenile();
+    }
+    if (m.tip === 'durum') {
+      if (m.surum) { if (window.yukluSurum && window.yukluSurum !== m.surum) return location.reload(); window.yukluSurum = m.surum; }   // GitHub'dan güncellendi: yeni kodu yükle
+      const ilk = !seritler.length;
+      seritler = m.seritler.map(s => ({ ...s, gercek: s.puan }));   // gercek: sunucudaki asıl puan (ekrandaki sayaç avatarlar değdikçe yetişir)
+      // henüz hayvana ulaşmamış avatarların puanı, değdikçe eklenecek
+      for (const s of seritler) {
+        const b = bekleyen[s.id] || 0;
+        if (s.puan < b) { bekleyen[s.id] = 0; for (const u of ucanlar) if (u.id === s.id) u.sayar = false; }   // sıfırlandıysa bekleyenleri sayma
+        else s.puan -= b;
+      }
+      hedefleriHesapla();
+      if (ilk) for (const g of Object.values(gorsel)) if (g.hedefX !== undefined) { g.x = g.hedefX; g.sira = g.hedefSira; }
+    }
+    else if (m.tip === 'hediye') { hediyeGeldi(m); teshis('hediye'); }
+    else if (m.tip === 'muzikYenile' && typeof muzikHemenYenile === 'function') muzikHemenYenile();   // panelden şarkı kaldırıldı
+    else if (m.tip === 'istekler' && typeof istekGuncelle === 'function') istekGuncelle(m.liste);      // panelden istek şarkı
+    else if (m.tip === 'muzikSenk' && typeof muzikSenkAl === 'function') muzikSenkAl(m);             // herkes aynı müziği duysun
+    else if (m.tip === 'anons' && typeof anonsCal === 'function') anonsCal(m.dosya);                 // spiker: "X öne geçti!"
+    else if (m.tip === 'degisim') degisimKomut(m);                                                    // panelden hareket çeşitliliği testi
+  };
+  ws.onclose = () => setTimeout(soket, 1500);
+}
+
+(async () => {
+  arkaCiz();
+  if (tvFoto && !tvFoto.complete) tvFoto.addEventListener('load', arkaCiz);
+  if (!arkaDag.complete) arkaDag.addEventListener('load', arkaCiz);
+  await spritelariYukle();
+  soket();
+  requestAnimationFrame(kare);
+})();
+</script>
+<script src="muzik.js"></script>
+</body>
+</html>

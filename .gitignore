@@ -1,0 +1,23 @@
+# Sadece oyunun çalışması için gerekenler GitHub'a gider; geri kalan her şey (notlar, araçlar, veri) bu bilgisayarda kalır
+/*
+!/.gitignore
+!/.gitattributes
+!/server.js
+!/guncelle.js
+!/package.json
+!/package-lock.json
+!/baslat.bat
+!/KURULUM.bat
+!/BENI-OKU.txt
+!/OYUN.url
+!/PANEL.url
+!/public/
+
+# Şarkılar GitHub'a konmaz (telifli); her bilgisayarda kendi klasöründe durur, güncelleme onlara dokunmaz
+/public/muzik/*/
+# Videolar büyük; sadece arkadaşın alt videosu gider
+/public/video/*
+!/public/video/alt-video.mp4
+
+__pycache__/
+*.log
