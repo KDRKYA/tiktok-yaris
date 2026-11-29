@@ -130,8 +130,10 @@ const SES_ISLE = false;                       // false: ses dosyası olduğu gib
 const SES_KALINLIK = 0.8;                     // sadece SES_ISLE true iken: 1 = dosyanın kendi sesi, küçüldükçe daha kalın/tok
 // Adres çubuğundan ayarlanabilir: oyun.html?bas=0.32&son=0.68  (TikTok'un sağdaki dilek listesi kutusundan kaçmak için)
 const _q = new URLSearchParams(location.search), _oran = (k, v) => { const n = parseFloat(_q.get(k)); return n > 0 && n < 1 ? n : v; };
-const BURUN_MIN = EKRAN.x + EKRAN.w * _oran('bas', 0.40);   // başlangıç çizgisi (burun) — referanstaki gibi biraz ileride
-const BURUN_MAX = EKRAN.x + EKRAN.w * _oran('son', 0.72);   // liderin en ileri noktası
+// Başlangıç çizgisi (burun) ve liderin en ileri noktası: ekran genişliğine oranla, panelden 'Başlangıç yeri' / 'En ileri nokta' ile ayarlanır
+const BAS_VARS = _oran('bas', 0.40), SON_VARS = _oran('son', 0.72);
+const burunMin = () => EKRAN.x + EKRAN.w * (YER.basYer ?? BAS_VARS);
+const burunMax = () => EKRAN.x + EKRAN.w * Math.max((YER.basYer ?? BAS_VARS) + 0.03, YER.sonYer ?? SON_VARS);
 const YUMUSAT = 20;                           // puan farkı -> boşluk yumuşatma sabiti
 const params = new URLSearchParams(location.search);
 if (params.has('arka')) document.body.classList.add('arka');
@@ -437,7 +439,7 @@ async function spritelariYukle() {
   spriteMeta = await (await fetch('sprites/sprites.json')).json();
   for (const id of Object.keys(spriteMeta)) {
     const im = new Image(); im.src = 'sprites/' + id + '.png';
-    gorsel[id] = { img: im, meta: spriteMeta[id], x: BURUN_MIN, sira: 0, hedefSira: 0, atil: 0, buyu: 0, nb: 0, nbV: 0, halka: 0, son: [] };
+    gorsel[id] = { img: im, meta: spriteMeta[id], x: burunMin(), sira: 0, hedefSira: 0, atil: 0, buyu: 0, nb: 0, nbV: 0, halka: 0, son: [] };
     im.onload = () => { try { gorsel[id].kontrastli = hayvanKopya(gorsel[id]); } catch (e) { console.warn('hayvan kopyası', e); } };   // kontrastlı, küçültülmüş kopya (bir kez)
     // bayraksız orijinal hayvan (araclar/dogal_hayvan_hazirla.py): bayrak kapandıkça altından bu çıkar
     const di = new Image(); di.src = 'sprites/' + id + '-dogal.png'; gorsel[id].dogalImg = di;
@@ -450,6 +452,7 @@ function hedefleriHesapla() {
   const sirali = [...seritler].sort((a, b) => b.puan - a.puan || (gorsel[a.id]?.hedefSira ?? 0) - (gorsel[b.id]?.hedefSira ?? 0));
   const lider = sirali[0] ? sirali[0].puan : 0;
   // lider ilk puanlarda yavaşça öne çıkar, sonra en önde sabit kalır (oyunun sonu yok)
+  const BURUN_MIN = burunMin(), BURUN_MAX = burunMax();
   const liderX = lider > 0 ? BURUN_MIN + (BURUN_MAX - BURUN_MIN) * (1 - Math.exp(-lider / 15)) : BURUN_MIN;
   sirali.forEach((s, i) => {
     const g = gorsel[s.id]; if (!g) return;
@@ -565,7 +568,7 @@ if (altVideo) {
 }
 if (altVideo) { altVideo.setAttribute('playsinline', ''); altVideo.play().catch(() => {}); addEventListener('pointerdown', () => altVideo.paused && altVideo.play().catch(() => {})); }
 // Yerleşim (panelden ayarlanır): ust = üst sahnenin ölçeği, videoX = videonun yatay kaydırması (-1 sol, 0 orta, 1 sağ)
-const YER = { harfBoy: 1, bayrakTek: 1, bayrakSaydam: 1, hayvanSaydam: 1, hayvanBoy: 1, odaParlak: 1, hayvanParlak: 1, cizgiParlak: 1, haleParlak: 1, ust: 1, videoX: 0, oyunX: 0, oyunY: 0, videoY: 0, videoZoom: 1, oyunSol: 0, oyunSag: 0, oyunUst: 0, oyunAlt: 0, videoKirp: 0, videoAlt: 0, videoSol: 0, videoSag: 0 };
+const YER = { basYer: BAS_VARS, sonYer: SON_VARS, harfBoy: 1, bayrakTek: 1, bayrakSaydam: 1, hayvanSaydam: 1, hayvanBoy: 1, odaParlak: 1, hayvanParlak: 1, cizgiParlak: 1, haleParlak: 1, ust: 1, videoX: 0, oyunX: 0, oyunY: 0, videoY: 0, videoZoom: 1, oyunSol: 0, oyunSag: 0, oyunUst: 0, oyunAlt: 0, videoKirp: 0, videoAlt: 0, videoSol: 0, videoSag: 0 };
 // oyunX: üstteki oyunun yatay kaydırması (-1 sol, 1 sağ; genişliğin %25'i kadar). oyunSol/oyunSag: üstteki oyunun yanlarından kesilen pay, yeri koyu kalır. oyunUst/oyunAlt: üstünden/altından kesilir, kalan kısım yukarı toplanır, video da o kadar yukarı uzar (0-0.4)
 // videoKirp/videoAlt/videoSol/videoSag: videonun GÖRÜNEN kısmının üst/alt/sol/sağından kesilen pay (0-0.4); kalan kısım alanı doldurur
 const OYUN_KAYMA = 0.25;
@@ -1066,6 +1069,7 @@ function soket() {
       for (const k of Object.keys(m.yer)) if (Number.isFinite(m.yer[k]) && (k in YER || k.startsWith('bayrak'))) YER[k] = m.yer[k];   // bayrak_<şerit>: hayvan başına bayrak
       if (YER.odaParlak !== eskiOda) arkaCiz();   // oda parlaklığı arka plana bir kez işlenir
       if (YER.hayvanParlak !== eskiHayvan) hayvanlariYenile();
+      if (typeof hedefleriHesapla === 'function') hedefleriHesapla();   // başlangıç / en ileri nokta değişmiş olabilir
     }
     if (m.tip === 'durum') {
       if (m.surum) { if (window.yukluSurum && window.yukluSurum !== m.surum) return location.reload(); window.yukluSurum = m.surum; }   // GitHub'dan güncellendi: yeni kodu yükle
