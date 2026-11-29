@@ -1100,7 +1100,7 @@ let TABAN_K = 1;
 function tabanHesapla() {
   const a = EKRAN.w / EKRAN.h, w = innerWidth || EKRAN.w, h = innerHeight || EKRAN.h;
   const gw = Math.min(w, h * a);   // oyunun pencerede kapladığı genişlik
-  TABAN_K = Math.max(0.5, Math.min(2.5, gw * (devicePixelRatio || 1) / EKRAN.w));
+  TABAN_K = Math.max(0.5, Math.min(1.6, gw * (devicePixelRatio || 1) / EKRAN.w));   // en fazla ~1570x880 px: daha büyüğü fark edilmez ama ekran kartını çok yorar
   // pencere oyunla neredeyse aynı biçimdeyse (fark %12'den az) siyah şerit bırakma: kenarlardan çok az kırparak doldur
   const fark = Math.abs((w / h) / a - 1);
   cv.style.objectFit = fark < 0.12 ? 'cover' : 'contain';
