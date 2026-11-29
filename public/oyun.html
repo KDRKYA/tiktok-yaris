@@ -237,7 +237,7 @@ const EKRAN_PARLAKLIK = 0.97;   // 1 = değişiklik yok
 const EKRAN_FILTRE = `contrast(${EKRAN_KONTRAST}) saturate(${EKRAN_DOYGUNLUK}) brightness(${EKRAN_PARLAKLIK})`;
 // Hayvan görselleri ekranda en fazla ~150 px boyunda çiziliyor ama kaynak kareler 220-245 px.
 // Kopya %60 boyda tutulur: bellek ~3 kat azalır, her karede çizim hızlanır (yayında donmayı azaltır), görüntü farkı yok.
-const HAYVAN_KOPYA_OLCEK = SADECE ? 0.45 : 0.6;   // uygulama penceresinde hayvanlar ekranda daha küçük: daha küçük kopya, daha az bellek
+const HAYVAN_KOPYA_OLCEK = SADECE ? 0.75 : 0.6;   // uygulama penceresi pencere boyunda net çizilir: hayvan kopyası da daha keskin
 function hayvanKopya(g, hedef = null, img = g.img) {   // kontrastlı, parlaklığı ayarlı ve küçültülmüş sprite kopyası
   const m = g.meta, sut = m.sutun || m.kare;
   const fw = Math.round(m.w * HAYVAN_KOPYA_OLCEK), fh = Math.round(m.h * HAYVAN_KOPYA_OLCEK);   // kare boyu tam sayı: kareler birbirine taşmaz
@@ -1094,11 +1094,26 @@ function arkaOnbellekCiz(simdi, D) {
 const KADEME = [[1, 0], [0.85, 0], [0.85, 1], [0.7, 1], [0.7, 2], [0.6, 3], [0.5, 3]];
 const KALITE_UST = Math.max(0.4, Math.min(1, Number(params.get('kalite')) || 1));
 let kademe = 0, CIZ_K = KALITE_UST, PERF = 0;
-function kademeUygula() { CIZ_K = Math.min(KALITE_UST, KADEME[kademe][0]); PERF = KADEME[kademe][1]; tuvalBoyutla(); }
+// Net görüntü: tuval, pencerede gerçekten kapladığı piksel sayısı kadar çizilir (büyük pencerede büyük, LIVE Studio'da bulanık olmaz).
+// Kademe düşünce bu boyutun oranı kadar küçülür.
+let TABAN_K = 1;
+function tabanHesapla() {
+  const a = EKRAN.w / EKRAN.h, w = innerWidth || EKRAN.w, h = innerHeight || EKRAN.h;
+  const gw = Math.min(w, h * a);   // oyunun pencerede kapladığı genişlik
+  TABAN_K = Math.max(0.5, Math.min(2.5, gw * (devicePixelRatio || 1) / EKRAN.w));
+  // pencere oyunla neredeyse aynı biçimdeyse (fark %7'den az) siyah şerit bırakma: kenarlardan çok az kırparak doldur
+  const fark = Math.abs((w / h) / a - 1);
+  cv.style.objectFit = fark < 0.07 ? 'cover' : 'contain';
+}
+function kademeUygula() { CIZ_K = Math.min(KALITE_UST, KADEME[kademe][0]) * TABAN_K; PERF = KADEME[kademe][1]; tuvalBoyutla(); }
 function tuvalBoyutla() {
   if (!SADECE) return;
   cv.width = Math.round(EKRAN.w * CIZ_K); cv.height = Math.round(EKRAN.h * CIZ_K);
   cx.imageSmoothingQuality = 'high';
+}
+if (SADECE) {
+  tabanHesapla(); CIZ_K = KALITE_UST * TABAN_K;
+  let _bz; addEventListener('resize', () => { clearTimeout(_bz); _bz = setTimeout(() => { tabanHesapla(); kademeUygula(); }, 200); });
 }
 const EKRAN_KARTI = (() => { try { const g = document.createElement('canvas').getContext('webgl'); const e = g && g.getExtension('WEBGL_debug_renderer_info'); return g ? String(e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : g.getParameter(g.RENDERER)) : 'yok'; } catch { return 'bilinmiyor'; } })();
 const YAZILIM_CIZIM = /swiftshader|basic render|llvmpipe|software|yok/i.test(EKRAN_KARTI);
@@ -1126,7 +1141,7 @@ function hizOlc(simdi) {
 // F tuşu: köşede kare hızı (FPS) ve akıcılık kademesi
 const fpsKutu = Object.assign(document.createElement('div'), { style: 'position:fixed;left:6px;top:6px;padding:3px 8px;background:rgba(0,0,0,.6);color:#9f9;font:12px monospace;border-radius:6px;display:none;z-index:9' });
 document.body.appendChild(fpsKutu);
-function fpsGoster() { if (fpsKutu.style.display !== 'none') fpsKutu.textContent = `${sonFps.toFixed(0)} FPS · işlemci ${sonJs.toFixed(1)} ms · kademe ${kademe} · ölçek ${CIZ_K} · ${YAZILIM_CIZIM ? 'EKRAN KARTI KULLANILMIYOR' : 'ekran kartı: ' + EKRAN_KARTI.replace(/^ANGLE \(|\)$/g, '').slice(0, 60)}`; }
+function fpsGoster() { if (fpsKutu.style.display !== 'none') fpsKutu.textContent = `${sonFps.toFixed(0)} FPS · işlemci ${sonJs.toFixed(1)} ms · kademe ${kademe} · ölçek ${CIZ_K.toFixed(2)} · ${YAZILIM_CIZIM ? 'EKRAN KARTI KULLANILMIYOR' : 'ekran kartı: ' + EKRAN_KARTI.replace(/^ANGLE \(|\)$/g, '').slice(0, 60)}`; }
 addEventListener('keydown', e => { if (e.key === 'f' || e.key === 'F') { fpsKutu.style.display = fpsKutu.style.display === 'none' ? 'block' : 'none'; fpsGoster(); } });
 
 
