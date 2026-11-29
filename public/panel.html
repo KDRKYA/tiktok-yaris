@@ -272,6 +272,8 @@
       <h2>Otomatik puan (4 dk dönemler)</h2>
       <label style="display:flex;align-items:center;gap:8px;cursor:pointer"><input type="checkbox" id="otoAcik" style="width:18px;height:18px"> <b>Açık</b></label>
       <div id="otoYazi" style="margin-top:8px"></div>
+      <div style="display:flex;gap:6px;align-items:center;margin-top:8px;flex-wrap:wrap"><span>Hız:</span>
+        <button class="kucuk" data-otohiz="1">1× (normal)</button><button class="kucuk" data-otohiz="24">Test: 4 dk = 10 sn</button><b id="otoHizYazi"></b></div>
       <div class="ipucu">Her 4 dakikalık dönemde sıradaki takıma puan gider (1. dönem 1. takım, 2. dönem 2. takım…). Tüm takımlar dolaşılınca miktar değişir (3, 2, 4…); puan bazen dönem içinde ikiye bölünür (4 = 2+2). Hepsi dönemin içinde kalır. Sadece TikTok'a bağlıyken çalışır.</div>
     </div>
     <div class="kart">
@@ -533,12 +535,16 @@ $('#uzakBtn').addEventListener('click', () => gonder({ tip: 'uzakta', acik: !uza
 function otoGoster(o) {
   if (!o) return;
   $('#otoAcik').checked = o.acik;
+  const h = o.hiz || 1;
+  $('#otoHizYazi').innerHTML = h > 1 ? `<span style="color:#ffb86b">TEST HIZI ${h}× — bağlantı olmadan da puan atar, bitince 1×'e al!</span>` : '';
+  document.querySelectorAll('[data-otohiz]').forEach(b => b.style.outline = Number(b.dataset.otohiz) === h ? '2px solid #7c5cff' : '');
   const p = o.plan, ad = id => (ULKE_AD[id] || id);
   $('#otoYazi').innerHTML = !o.acik ? '<span style="opacity:.7">Kapalı</span>'
-    : !p ? `<span style="opacity:.7">TikTok'a bağlanınca başlar</span>`
-    : `Bu dönem: <b>${ad(p.serit)} +${p.miktar}</b> (${p.parcalar.join(' + ')}) · ${p.kalan ? p.kalan + ' parça bekliyor' : 'verildi'} · dönem sonu ${new Date(p.bitis).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`;
+    : !p ? `<span style="opacity:.7">${h > 1 ? 'Birazdan başlar…' : "TikTok'a bağlanınca başlar"}</span>`
+    : `${h > 1 ? '<b style="color:#ffb86b">[TEST]</b> ' : ''}Bu dönem: <b>${ad(p.serit)} +${p.miktar}</b> (${p.parcalar.join(' + ')}) · ${p.kalan ? p.kalan + ' parça bekliyor' : 'verildi'} · dönem sonu ${new Date(p.bitis).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`;
 }
 $('#otoAcik').addEventListener('change', e => gonder({ tip: 'oto', acik: e.target.checked }));
+document.querySelectorAll('[data-otohiz]').forEach(b => b.addEventListener('click', () => gonder({ tip: 'oto', hiz: Number(b.dataset.otohiz) })));
 
 // ---- Bayrak: tek bar ya da her hayvan ayrı ----
 let bayrakKurulu = false;

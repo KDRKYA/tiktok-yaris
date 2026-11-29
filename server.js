@@ -81,7 +81,7 @@ function yerAyar() { return { ...YER_VARSAYILAN, ...(durum.yer || {}) }; }
 const VIDEO_VARSAYILAN = { bas: Number.isFinite(YEREL.videoBas) ? YEREL.videoBas : 15, son: 0 };
 function videoAyar() { return { ...VIDEO_VARSAYILAN, ...(durum.video || {}) }; }
 function durumOzet() {
-  return { tip: 'durum', seritler: durum.seritler, kullanici: durum.kullanici, baglanti: baglantiDurum, sonHediyeler, ses: sesAyar(), yer: yerAyar(), video: videoAyar(), surum: SAYFA_SURUM, uzakta: !!durum.uzakta, uzakPlan: durum.uzakta && uzakPlan ? { seritler: uzakPlan.parcalar.map(p => p.serit), kalan: uzakPlan.parcalar.filter(p => !p.atildi).length, bitis: (uzakPlan.donem + 1) * UZAK_DONEM } : null, oto: { acik: otoAyar().acik, plan: otoPlan && { serit: otoPlan.serit, miktar: otoPlan.miktar, parcalar: otoPlan.parcalar.map(p => p.miktar), kalan: otoPlan.parcalar.filter(p => !p.atildi).length, bitis: (otoPlan.donem + 1) * OTO_DONEM } } };
+  return { tip: 'durum', seritler: durum.seritler, kullanici: durum.kullanici, baglanti: baglantiDurum, sonHediyeler, ses: sesAyar(), yer: yerAyar(), video: videoAyar(), surum: SAYFA_SURUM, uzakta: !!durum.uzakta, uzakPlan: durum.uzakta && uzakPlan ? { seritler: uzakPlan.parcalar.map(p => p.serit), kalan: uzakPlan.parcalar.filter(p => !p.atildi).length, bitis: (uzakPlan.donem + 1) * UZAK_DONEM / otoHiz() } : null, oto: { acik: otoAyar().acik, plan: otoPlan ? { serit: otoPlan.serit, miktar: otoPlan.miktar, parcalar: otoPlan.parcalar.map(p => p.miktar), kalan: otoPlan.parcalar.filter(p => !p.atildi).length, bitis: (otoPlan.donem + 1) * OTO_DONEM / otoHiz() } : null, hiz: otoHiz() } };
 }
 
 // ---------- Spiker anonsu: "Türkiye öne geçti!", arada bir "Şu an Kürdistan önde!" ----------
@@ -128,9 +128,15 @@ function puanEkle(seritId, miktar, kaynak, kullanici) {
 // Parçalar dönemin içinde kalır (başından 15 sn sonra, bitişinden 15 sn önce). Sadece TikTok'a bağlıyken çalışır.
 const OTO_DONEM = 240000;
 const OTO_MIKTAR = [3, 2, 4, 3, 4, 2, 2, 3, 4];
-let otoPlan = null;   // { donem, serit, miktar, parcalar: [{ zaman, miktar, atildi }] }
-function otoAyar() { return { acik: true, sira: 0, ...(durum.oto || {}) }; }
+// dönemin ortasında başlandıysa (sunucu açıldı / bağlandı) geçmişe düşen an, dönemin kalan kısmına kaydırılır: puan kaybolmaz
+function ileriAl(zaman, son) { const simdi = Date.now(); return zaman >= simdi ? zaman : simdi + Math.random() * Math.max(0, son - simdi); }
+let otoPlan = (durum.oto && durum.oto.plan) || null;   // { donem, serit, miktar, parcalar: [{ zaman, miktar, atildi }] } — kaydedilir, sunucu yeniden açılınca aynı dönemde kaldığı yerden devam eder
+function otoPlanKaydet() { durum.oto = { ...otoAyar(), plan: otoPlan }; kaydet(); }
+function otoAyar() { return { acik: true, sira: 0, hiz: 1, ...(durum.oto || {}) }; }
+// hiz > 1: test için zaman hızlanır (24 = 4 dk 10 sn olur) ve TikTok bağlantısı olmadan da çalışır
+const otoHiz = () => Math.max(1, Number(otoAyar().hiz) || 1);
 function otoPlanla(donem) {
+  const D = OTO_DONEM / otoHiz();
   const o = otoAyar(), n = durum.seritler.length; if (!n) return null;
   const serit = durum.seritler[o.sira % n].id;
   const tur = Math.floor(o.sira / n);
@@ -138,33 +144,33 @@ function otoPlanla(donem) {
   // bölme: 4 -> 2+2 ya da 3+1, 3 -> 2+1, 2 -> 1+1 (yarı yarıya ihtimalle); değilse tek seferde
   let parcalar = [miktar];
   if (Math.random() < 0.5 && miktar > 1) { const a = miktar === 4 && Math.random() < 0.5 ? 3 : Math.ceil(miktar / 2); parcalar = [a, miktar - a]; }
-  const bas = donem * OTO_DONEM, pay = 15000, aralik = OTO_DONEM - 2 * pay;
+  const bas = donem * D, pay = 15000 / otoHiz(), aralik = D - 2 * pay;
   const zamanlar = parcalar.map(() => bas + pay + Math.random() * aralik).sort((a, b) => a - b);
   durum.oto = { ...o, sira: o.sira + 1 }; kaydet();
-  return { donem, serit, miktar, parcalar: parcalar.map((m, i) => ({ zaman: zamanlar[i], miktar: m, atildi: zamanlar[i] < Date.now() })) };
+  return { donem, serit, miktar, parcalar: parcalar.map((m, i) => ({ zaman: ileriAl(zamanlar[i], bas + D - pay), miktar: m, atildi: false })) };
 }
 setInterval(() => {
-  if (baglantiDurum.durum !== 'bagli') return;
+  if (baglantiDurum.durum !== 'bagli' && otoHiz() === 1) return;   // gerçekte sadece yayındayken; test hızında her zaman
   if (durum.uzakta) return uzakAdim();   // uzaktayım modu açıkken normal dönemler durur
   if (!otoAyar().acik) return;
-  const simdi = Date.now(), donem = Math.floor(simdi / OTO_DONEM);
+  const simdi = Date.now(), donem = Math.floor(simdi / (OTO_DONEM / otoHiz()));
   if (!otoPlan || otoPlan.donem !== donem) {
-    otoPlan = otoPlanla(donem);
+    otoPlan = otoPlanla(donem); otoPlanKaydet();
     if (otoPlan) { logYaz({ olay: 'oto', mesaj: 'Bu dönem: ' + otoPlan.serit + ' +' + otoPlan.miktar + ' (' + otoPlan.parcalar.map(p => p.miktar).join('+') + ')' }); yayinla(durumOzet(), 'panel'); }
   }
   if (!otoPlan) return;
-  for (const p of otoPlan.parcalar) if (!p.atildi && simdi >= p.zaman) { p.atildi = true; puanEkle(otoPlan.serit, p.miktar, 'oto'); }
+  for (const p of otoPlan.parcalar) if (!p.atildi && simdi >= p.zaman) { p.atildi = true; otoPlanKaydet(); puanEkle(otoPlan.serit, p.miktar, 'oto'); }
 }, 1000);
 
 // ---------- Uzaktayım modu: 2 dakikada bir, rastgele 2 farklı takıma 1'er puan (dönemin içinde, rastgele anlarda) ----------
 const UZAK_DONEM = 120000;
 let uzakPlan = null;   // { donem, parcalar: [{ zaman, serit, atildi }] }
 function uzakAdim() {
-  const simdi = Date.now(), donem = Math.floor(simdi / UZAK_DONEM);
+  const D = UZAK_DONEM / otoHiz(), simdi = Date.now(), donem = Math.floor(simdi / D);
   if (!uzakPlan || uzakPlan.donem !== donem) {
     const ids = durum.seritler.map(x => x.id).sort(() => Math.random() - 0.5).slice(0, 2);
-    const bas = donem * UZAK_DONEM, pay = 10000;
-    uzakPlan = { donem, parcalar: ids.map(serit => { const zaman = bas + pay + Math.random() * (UZAK_DONEM - 2 * pay); return { zaman, serit, atildi: zaman < simdi }; }).sort((a, b) => a.zaman - b.zaman) };
+    const bas = donem * D, pay = 10000 / otoHiz();
+    uzakPlan = { donem, parcalar: ids.map(serit => { const zaman = ileriAl(bas + pay + Math.random() * (D - 2 * pay), bas + D - pay); return { zaman, serit, atildi: false }; }).sort((a, b) => a.zaman - b.zaman) };
     logYaz({ olay: 'oto', mesaj: 'Uzaktayım: ' + ids.join(' ve ') + ' +1' });
     yayinla(durumOzet(), 'panel');
   }
@@ -346,7 +352,11 @@ function komut(m) {
       break;
     }
     case 'oto': {   // otomatik puan aç/kapa
-      durum.oto = { ...otoAyar(), acik: !!m.acik }; kaydet();
+      const o = otoAyar();
+      if (m.acik !== undefined) o.acik = !!m.acik;
+      if (m.sira === 0) { o.sira = 0; o.plan = null; otoPlan = null; }   // sırayı baştan başlat (1. takımdan)
+      if (m.hiz !== undefined) { o.hiz = Math.max(1, Math.min(60, Number(m.hiz) || 1)); otoPlan = null; uzakPlan = null; o.plan = null; }
+      durum.oto = o; kaydet();
       yayinla(durumOzet(), 'panel');
       break;
     }
