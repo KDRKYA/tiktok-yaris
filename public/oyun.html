@@ -1101,9 +1101,9 @@ function tabanHesapla() {
   const a = EKRAN.w / EKRAN.h, w = innerWidth || EKRAN.w, h = innerHeight || EKRAN.h;
   const gw = Math.min(w, h * a);   // oyunun pencerede kapladığı genişlik
   TABAN_K = Math.max(0.5, Math.min(2.5, gw * (devicePixelRatio || 1) / EKRAN.w));
-  // pencere oyunla neredeyse aynı biçimdeyse (fark %7'den az) siyah şerit bırakma: kenarlardan çok az kırparak doldur
+  // pencere oyunla neredeyse aynı biçimdeyse (fark %12'den az) siyah şerit bırakma: kenarlardan çok az kırparak doldur
   const fark = Math.abs((w / h) / a - 1);
-  cv.style.objectFit = fark < 0.07 ? 'cover' : 'contain';
+  cv.style.objectFit = fark < 0.12 ? 'cover' : 'contain';
 }
 function kademeUygula() { CIZ_K = Math.min(KALITE_UST, KADEME[kademe][0]) * TABAN_K; PERF = KADEME[kademe][1]; tuvalBoyutla(); }
 function tuvalBoyutla() {
