@@ -7,7 +7,7 @@
   html,body{margin:0;height:100%;background:transparent;overflow:hidden}
   body.arka{background:#111}
   /* ?sadece : sadece yarış ekranı (TV, oda, alt video yok) — uygulama penceresi bunu açar */
-  body.sadece #c{display:none} #cs{display:none} body.sadece #cs{display:block}
+  #cs{display:none}
   canvas{display:block;width:100%;height:100%;object-fit:contain}
   /* ?yakin : TV + sehpa kısmı (oyun içi y 190-990, 800 px) ekran yüksekliğine sığacak kadar büyütülüp ortalanır; alt video alanı gizlenir */
   body.yakin canvas{position:absolute;left:50%;transform:translateX(-50%);top:calc(-100vh * 78 / 800);width:calc(100vh * 1080 / 800);height:calc(100vh * 1920 / 800);object-fit:fill}
@@ -884,6 +884,7 @@ function kare(simdi) {
   const D = window.Degisim ? Degisim.deger(degisimSn(simdi)) : null;
   const NA = nabizAyar(D);
   if (D) degisimBildir(simdi, D);
+  if (SADECE) { hizOlc(simdi); cx.setTransform(CIZ_K, 0, 0, CIZ_K, -EKRAN.x * CIZ_K, -EKRAN.y * CIZ_K); }   // tuval sadece ekran alanı kadar
   cx.clearRect(0, 0, W, H);
   if (!SADECE) altVideoCiz();
   // üst sahne ölçeklenir: yukarıya yaslı, yatayda ortalı. Küçülünce yanlar koyu zeminle dolar
@@ -1047,15 +1048,32 @@ function kare(simdi) {
   if (!SADECE) cx.drawImage(cam, 0, 0);   // tüp camı / kenar gölgesi sadece TV görünümünde
   if (!SADECE && ustYazi && ustYazi.complete && ustYazi.naturalWidth) { const Y = SAHNE.ustYazi; cx.drawImage(ustYazi, Y.x, Y.y, Y.w, Y.h); }   // yazı oyunun üstünde
   cx.restore();
-  if (SADECE) sadeceCiz();
   requestAnimationFrame(kare);
 }
-// sadece yarış ekranını görünen tuvale kopyala
-const cs = document.getElementById('cs'), csx = cs.getContext('2d');
-function sadeceCiz() {
-  const w = Math.round(EKRAN.w), h = Math.round(EKRAN.h);
-  if (cs.width !== w || cs.height !== h) { cs.width = w; cs.height = h; }
-  csx.drawImage(cv, EKRAN.x, EKRAN.y, EKRAN.w, EKRAN.h, 0, 0, w, h);
+// ---------- Sadece-oyun (uygulama penceresi) hız ayarı ----------
+// Tuval 1080x1920 yerine sadece yarış ekranı kadar (4 kat az piksel). Bilgisayar yetişemezse (kare süresi uzunsa)
+// çizim çözünürlüğü kendiliğinden kademe kademe düşer: görüntü biraz yumuşar ama akıcı olur. ?kalite=0.7 ile elle de verilir.
+let CIZ_K = Math.max(0.4, Math.min(1, Number(params.get('kalite')) || 1));
+function tuvalBoyutla() {
+  if (!SADECE) return;
+  cv.width = Math.round(EKRAN.w * CIZ_K); cv.height = Math.round(EKRAN.h * CIZ_K);
+  cx.imageSmoothingQuality = 'high';
+}
+tuvalBoyutla();
+let _hizSon = 0, _hizToplam = 0, _hizSay = 0, _hizBas = 0, _hizYavas = 0, _hizHizli = 0;
+const KALITE_UST = CIZ_K;   // ?kalite verildiyse üstü o
+function hizOlc(simdi) {
+  if (_hizSon) { const d = simdi - _hizSon; if (d < 250) { _hizToplam += d; _hizSay++; } }   // sekme arkadayken gelen uzun boşlukları sayma
+  _hizSon = simdi;
+  if (!_hizBas) _hizBas = simdi;
+  if (simdi - _hizBas < 3000 || _hizSay < 30) return;
+  const ort = _hizToplam / _hizSay; _hizBas = simdi; _hizToplam = 0; _hizSay = 0;
+  // üst üste 2 yavaş ölçümde biraz düşür, 2 hızlı ölçümde geri yükselt (pencere bir an arkada kaldıysa kalıcı bozulmasın)
+  _hizYavas = ort > 21 ? _hizYavas + 1 : 0; _hizHizli = ort < 18 ? _hizHizli + 1 : 0;
+  let yeni = CIZ_K;
+  if (_hizYavas >= 2 && CIZ_K > 0.55) { yeni = Math.max(0.55, CIZ_K - 0.15); _hizYavas = 0; }
+  else if (_hizHizli >= 2 && CIZ_K < KALITE_UST) { yeni = Math.min(KALITE_UST, CIZ_K + 0.15); _hizHizli = 0; }
+  if (yeni !== CIZ_K) { CIZ_K = Math.round(yeni * 100) / 100; tuvalBoyutla(); console.log('akıcılık: çizim ölçeği', CIZ_K, '· ort kare', ort.toFixed(1), 'ms'); }
 }
 
 // ---------- Sunucu bağlantısı ----------
