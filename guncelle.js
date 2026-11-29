@@ -30,7 +30,15 @@ async function uzakSurum() {
 }
 function kayitliSurum() { try { return fs.readFileSync(SURUM_DOSYA, 'utf8').trim() || null; } catch { return null; } }
 // Oyun/panel sayfası bu değer değişince kendini yeniler (yeni kod yüklensin)
-function sayfaSurumu() { return anaKopya() ? null : kayitliSurum(); }
+// Sayfa kodunun özeti: oyun/panel dosyaları değişip sunucu yeniden açılınca, açık pencereler (exe, OBS) kendini yeniler
+function sayfaSurumu() {
+  const h = crypto.createHash('sha1');
+  try {
+    const pub = path.join(KOK, 'public');
+    for (const f of fs.readdirSync(pub).filter(f => /\.(html|js)$/.test(f)).sort()) h.update(f).update(fs.readFileSync(path.join(pub, f)));
+  } catch { return kayitliSurum(); }
+  return h.digest('hex').slice(0, 12);
+}
 
 // ---------- PIN: güncelleme/gönderme için. PIN'in kendisi hiçbir yerde yazmaz; sadece tuzlu ve yavaş hesaplanan özeti
 // pin.json'da durur. pin.json GitHub üzerinden herkese gider, yani PIN'i değiştirince arkadaşta da değişir.
