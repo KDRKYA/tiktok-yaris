@@ -142,6 +142,16 @@ if (params.has('yakin')) document.body.classList.add('yakin');
 const SADECE = params.has('sadece');
 const SADECE_TV = SADECE && params.has('tv');   // uygulama penceresinde TV'li görünüm (oda + TV + içinde oyun), alt video yok
 if (SADECE) document.body.classList.add('sadece');
+// Uygulama penceresi: tarayıcının başlık çubuğu ve kenar kalınlığı (piksel) pencere başlığına yazılır; exe bunu okuyup
+// çubuğu kendi çerçevesiz penceresinin dışında bırakır (yayında hiç çerçeve görünmesin)
+if (params.has('uygulama')) {
+  const cerceveBildir = () => {
+    const d = devicePixelRatio || 1, yan = Math.max(0, (outerWidth - innerWidth) / 2), ust = Math.max(0, outerHeight - innerHeight - yan);
+    const t = `TikTok Yaris - Oyun [${Math.round(ust * d)},${Math.round(yan * d)}]`;
+    if (document.title !== t) document.title = t;
+  };
+  addEventListener('resize', cerceveBildir); setInterval(cerceveBildir, 1000); cerceveBildir();
+}
 
 const cv = document.getElementById('c'), cx = cv.getContext('2d');
 cx.imageSmoothingQuality = 'high';
