@@ -92,7 +92,7 @@ async function guncelle() {
       degisen++;
       if (d === 'package.json' || d === 'package-lock.json') paketDegisti = true;
     }
-    if (paketDegisti) await calistir(process.platform === 'win32' ? 'npm.cmd' : 'npm', ['install', '--omit=dev', '--no-audit', '--no-fund'], { shell: true });
+    if (paketDegisti) await calistir(process.env.ComSpec || 'cmd.exe', ['/d', '/c', 'npm', 'install', '--omit=dev', '--no-audit', '--no-fund']);
     fs.mkdirSync(path.dirname(SURUM_DOSYA), { recursive: true });
     fs.writeFileSync(SURUM_DOSYA, surum);
     return { degisen, surum };
